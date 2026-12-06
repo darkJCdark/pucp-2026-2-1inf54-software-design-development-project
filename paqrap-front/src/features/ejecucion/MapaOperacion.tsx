@@ -18,6 +18,7 @@ import {
   X,
   ZoomIn,
   ZoomOut,
+  Warehouse,
 } from "lucide-react";
 
 import type {
@@ -109,6 +110,7 @@ import {
 
 import {
   DURACION_ENFOQUE_MS,
+  factorZoomRueda,
   calcularVistaAjustada,
   calcularVistaCentrada,
   margenesPaneles,
@@ -116,6 +118,7 @@ import {
 } from "./vistaMapa";
 
 
+import { AyudaFiltro } from "@/components/ui/AyudaFiltro";
 import {
   categoriasVisiblesMapa, ESTILOS_PEDIDO, FILTRO_PEDIDOS_INICIAL,
   type CategoriaPedidoMapa, type FiltroEstadosPedido,
@@ -1130,79 +1133,19 @@ const rutasSinGeometria =
 
 
 
- function manejarRueda(
-  event:
-    KonvaEventObject<WheelEvent>,
-) {
-  event.evt.preventDefault();
-
-  const rect =
-    contenedorRef.current
-      ?.getBoundingClientRect();
-
-  if (!rect) {
-    return;
+  function manejarRueda(event: KonvaEventObject<WheelEvent>) {
+    event.evt.preventDefault();
+    const rect = contenedorRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    aplicarZoomCompositor(
+      event.evt.clientX - rect.left,
+      event.evt.clientY - rect.top,
+      factorZoomRueda(event.evt.deltaY, event.evt.deltaMode, rect.height),
+    );
   }
 
-  aplicarZoomCompositor(
-    event.evt.clientX -
-      rect.left,
-
-    event.evt.clientY -
-      rect.top,
-
-    event.evt.deltaY,
-  );
-}
-
-  function aplicarZoom(
-    factor: number,
-  ) {
-    const centro = {
-      x:
-        width / 2,
-
-      y:
-        height / 2,
-    };
-
-    const puntoMapa = {
-      x:
-        (centro.x -
-          vista.x) /
-        vista.escala,
-
-      y:
-        (centro.y -
-          vista.y) /
-        vista.escala,
-    };
-
-    const nuevaEscala =
-      Math.min(
-        3.5,
-        Math.max(
-          0.75,
-
-          vista.escala *
-          factor,
-        ),
-      );
-
-    setVista({
-      escala:
-        nuevaEscala,
-
-      x:
-        centro.x -
-        puntoMapa.x *
-        nuevaEscala,
-
-      y:
-        centro.y -
-        puntoMapa.y *
-        nuevaEscala,
-    });
+  function aplicarZoom(factor: number) {
+    aplicarZoomCompositor(width / 2, height / 2, factor);
   }
 
   /*
@@ -1248,11 +1191,7 @@ const rutasSinGeometria =
   }
 
   function reiniciarVista() {
-    setVista({
-      escala: 1,
-      x: 0,
-      y: 0,
-    });
+    animarHacia({ escala: 1, x: 0, y: 0 }, DURACION_ENFOQUE_MS);
   }
 
   return (
@@ -1694,7 +1633,9 @@ const rutasSinGeometria =
         </div>
 
         <fieldset disabled={!filtros.PEDIDOS} className="mt-3 border-t border-slate-700 pt-2 disabled:opacity-60">
-          <legend className="pr-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Estados de los pedidos</legend>
+          <legend className="pr-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+            Estados de los pedidos <AyudaFiltro etiqueta="estados en el mapa">Marca los estados que quieres ver. Los entregados empiezan ocultos. Seleccionar un pedido en la lista permite ubicarlo aunque su estado esté oculto.</AyudaFiltro>
+          </legend>
           <div className="grid grid-cols-2 gap-x-2 gap-y-1.5">
             {(Object.keys(ESTILOS_PEDIDO) as CategoriaPedidoMapa[]).map((categoria) => {
               const estilo = ESTILOS_PEDIDO[categoria];
@@ -1716,7 +1657,7 @@ const rutasSinGeometria =
           Pedido {seleccionPedidoId} visible por selección.
         </p>}
         <p className="mb-2 mt-3 text-[10px] font-semibold uppercase text-slate-500">
-          Semáforo
+          Semáforo <AyudaFiltro etiqueta="semáforo del mapa">Carga filtra las unidades por porcentaje de capacidad ocupada. Stock filtra los almacenes por porcentaje de inventario. Los colores usan los umbrales de configuración.</AyudaFiltro>
         </p>
         <div className="flex flex-wrap gap-2">
         <label className="flex items-center gap-1 rounded-full bg-slate-800/95 px-2 py-1 text-[10px] text-slate-300 shadow-sm">
@@ -1828,6 +1769,14 @@ const rutasSinGeometria =
 
         <div className="my-2 border-t border-slate-700" />
 
+        <div className="mb-1.5 flex items-center gap-2">
+          <Warehouse className="size-5 rounded border border-blue-400 bg-blue-900 p-0.5 text-white" aria-hidden="true" />
+          Almacén central (ilimitado)
+        </div>
+        <div className="mb-2 flex items-center gap-2">
+          <Warehouse className="size-5 rounded border border-green-600 bg-green-100 p-0.5 text-slate-900" aria-hidden="true" />
+          Almacén intermedio (según stock)
+        </div>
         {Object.entries(SIMBOLOS_FLOTA_MAPA).map(([tipo, simbolo]) => (
           <div key={tipo} className="mb-1.5 flex items-center gap-2">
             <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5 rounded-full bg-white p-0.5">

@@ -1422,6 +1422,7 @@ function ContenidoEjecucionPage() {
           colapso={Boolean(monitoreo.colapso)}
           tiempos={
             <FranjaTiempos
+              compacta
               escenario={monitoreo.escenario}
               instante={monitoreo.instante}
             />
@@ -1619,6 +1620,10 @@ function ContenidoEjecucionPage() {
         </div>
 
         <DetalleOperacionPanel
+          onVerEnLista={!panelIzquierdoAbierto || ventanaIzquierda !== "UNIDADES" ? () => {
+            setPanelIzquierdoAbierto(true);
+            prepararListaUnidades();
+          } : undefined}
           plan={plan}
           onSeleccionar={setSeleccionDetalle}
           seleccion={

@@ -207,6 +207,51 @@ class EjecutorPlanServiceTest {
     }
 
     @Test
+    void entregasPorAlmacenConservanOrigenYDestinoDespuesDeReemplazarElPlan() {
+        RutaResponse ruta = new RutaResponse("SA-TA01", "TA01", "CAR", SALIDA, hora("13:30"), 7, 30, List.of(
+                new ParadaResponse(1, "ENTREGA", "P1", null, 30, 14, 2, hora("10:30"), hora("11:00"), 2, 0),
+                new ParadaResponse(2, "ALMACEN", null, "EAST", 57, 27, 3, hora("11:30"), hora("12:00"), 0, 3),
+                new ParadaResponse(3, "ENTREGA", "P2", null, 30, 18, 3, hora("13:00"), hora("13:30"), 3, 0)),
+                "CENTRAL", 1L, 10L);
+        planes.planes.put(ejecucion, plan(SALIDA, List.of(ruta)));
+        ejecutor.avanzar(ejecucion, INICIO, hora("13:30"));
+        planes.planes.put(ejecucion, plan(hora("13:30"), List.of()));
+        ejecutor.avanzar(ejecucion, hora("13:30"), hora("13:45"));
+        var lotes = ventana(ejecucion, hora("13:45"), null).entregadas();
+        assertEquals(List.of("CENTRAL", "EAST"), lotes.stream().map(l -> l.despacho().almacenId()).toList());
+        assertEquals(hora("12:00"), lotes.get(1).despacho().salida());
+        assertEquals(30, lotes.get(1).despacho().x());
+        assertEquals(18, lotes.get(1).despacho().y());
+    }
+
+    @Test
+    void unaRecargaConExistenciasDeOtroAlmacenNoAtribuyeElLoteAUnOrigenInventado() {
+        vehiculo("TA01").moverA(27, 14, 2);
+        RutaResponse ruta = new RutaResponse("R1", "TA01", "CAR", SALIDA, hora("12:00"), 3, 8, List.of(
+                new ParadaResponse(1, "ALMACEN", null, "EAST", 57, 27, 1, hora("10:30"), hora("11:00"), 2, 3),
+                new ParadaResponse(2, "ENTREGA", "P2", null, 30, 18, 3, hora("11:30"), hora("12:00"), 3, 0)),
+                null, 2L, 11L);
+        planes.planes.put(ejecucion, plan(SALIDA, List.of(ruta)));
+        ejecutor.avanzar(ejecucion, INICIO, hora("12:00"));
+        var lote = ventana(ejecucion, hora("12:00"), null).entregadas().getFirst();
+        assertNull(lote.despacho().almacenId());
+        assertEquals(3, lote.paquetes());
+    }
+
+    @Test
+    void unFaltanteFisicoTrasUnaRecargaRechazadaNoSeAcreditaAlAlmacenAnterior() {
+        RutaResponse ruta = new RutaResponse("R1", "TA01", "CAR", SALIDA, hora("12:00"), 3, 8, List.of(
+                new ParadaResponse(1, "ALMACEN", null, "EAST", 57, 27, 20, hora("10:30"), hora("11:00"), 2, 22),
+                new ParadaResponse(2, "ENTREGA", "P1", null, 30, 18, 5, hora("11:30"), hora("12:00"), 22, 17)),
+                "CENTRAL", 3L, 12L);
+        planes.planes.put(ejecucion, plan(SALIDA, List.of(ruta)));
+        ejecutor.avanzar(ejecucion, INICIO, hora("12:00"));
+        var lote = ventana(ejecucion, hora("12:00"), null).entregadas().getFirst();
+        assertNull(lote.despacho().almacenId());
+        assertEquals(30, lote.despacho().x());
+    }
+
+    @Test
     void entregaFuturaFraccionadaSeResuelveDesdeElCatalogoDeLaEjecucionSinDatosDelNavegador() {
         estadoOperativo.iniciar(ejecucion, com.pucp.paqrap.modulos.escenarios.entity.ScenarioType.FIVE_DAY, INICIO);
         ejecutor.prepararInicio(ejecucion, INICIO);

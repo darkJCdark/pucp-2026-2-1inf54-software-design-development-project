@@ -14,7 +14,7 @@ export const metricas = {
   kmRestantes: "Km restantes de la ruta",
   minutosAlDestino: "Minutos hasta la llegada",
   minutosParaSalir: "Minutos hasta la salida de la parada",
-  minutosDesdeOrigen: "Minutos desde el último almacén",
+  minutosDesdeOrigen: "Minutos desde la salida del almacén",
 } as const;
 export type Metrica = keyof typeof metricas;
 export type OrdenFlota = "codigo" | "ocupacion" | "salida" | "llegada" | "odometro" | Metrica;

@@ -1,12 +1,20 @@
 import { Bike, Car, Gauge, Minus, Plus } from "lucide-react";
 
+import type { TipoVehiculoBackend } from "@/api/flota.dto";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useConfiguracion } from "@/context/ConfiguracionContext";
 
 import { CampoConfiguracion } from "./CampoConfiguracion";
 
-export function FlotaConfiguracion({ bloqueada = false }: { bloqueada?: boolean }) {
+interface FlotaConfiguracionProps {
+  bloqueada: boolean;
+  capacidades: Partial<Record<TipoVehiculoBackend, number>>;
+  cambios: Partial<Record<TipoVehiculoBackend, string>>;
+  onCapacidad: (tipo: TipoVehiculoBackend, valor: string) => void;
+}
+
+export function FlotaConfiguracion({ bloqueada, capacidades, cambios, onCapacidad }: FlotaConfiguracionProps) {
   const { configuracion, actualizarConfiguracion } = useConfiguracion();
 
   return (
@@ -14,7 +22,7 @@ export function FlotaConfiguracion({ bloqueada = false }: { bloqueada?: boolean 
       <div className="mb-5">
         <h2 className="font-semibold">Flota de transporte</h2>
         <p className="mt-1 text-xs leading-5 text-slate-500">
-          {bloqueada ? "Valores vigentes, compartidos con la ejecución activa. Se conservan al iniciar en paralelo." : "Define la cantidad y la velocidad de las unidades. Estos valores se comparten entre la operación diaria y las simulaciones."}
+          {bloqueada ? "Valores vigentes, compartidos con la ejecución activa. Se conservan al iniciar en paralelo." : "Define cuántas unidades hay, cuántos paquetes transporta cada una y a qué velocidad viajan. Estos valores se comparten entre la operación diaria y las simulaciones."}
         </p>
       </div>
 
@@ -22,6 +30,8 @@ export function FlotaConfiguracion({ bloqueada = false }: { bloqueada?: boolean 
         <ColumnaFlota
           icon={<Car className="size-4" />}
           titulo="Autos"
+          capacidad={cambios.CAR ?? capacidades.CAR ?? ""}
+          onCapacidad={valor => onCapacidad("CAR", valor)}
           cantidad={configuracion.autosCantidad}
           velocidad={configuracion.autosVelocidad}
           onCantidad={(cantidad) => actualizarConfiguracion({ autosCantidad: cantidad })}
@@ -31,6 +41,8 @@ export function FlotaConfiguracion({ bloqueada = false }: { bloqueada?: boolean 
         <ColumnaFlota
           icon={<Gauge className="size-4" />}
           titulo="Motos"
+          capacidad={cambios.MOTORCYCLE ?? capacidades.MOTORCYCLE ?? ""}
+          onCapacidad={valor => onCapacidad("MOTORCYCLE", valor)}
           cantidad={configuracion.motosCantidad}
           velocidad={configuracion.motosVelocidad}
           onCantidad={(cantidad) => actualizarConfiguracion({ motosCantidad: cantidad })}
@@ -40,6 +52,8 @@ export function FlotaConfiguracion({ bloqueada = false }: { bloqueada?: boolean 
         <ColumnaFlota
           icon={<Bike className="size-4" />}
           titulo="Bicicletas"
+          capacidad={cambios.BICYCLE ?? capacidades.BICYCLE ?? ""}
+          onCapacidad={valor => onCapacidad("BICYCLE", valor)}
           cantidad={configuracion.bicicletasCantidad}
           velocidad={configuracion.bicicletasVelocidad}
           onCantidad={(cantidad) =>
@@ -59,6 +73,8 @@ interface ColumnaFlotaProps {
   titulo: string;
   cantidad: number;
   velocidad: number;
+  capacidad: number | string;
+  onCapacidad: (valor: string) => void;
   onCantidad: (cantidad: number) => void;
   onVelocidad: (velocidad: number) => void;
 }
@@ -68,6 +84,8 @@ function ColumnaFlota({
   titulo,
   cantidad,
   velocidad,
+  capacidad,
+  onCapacidad,
   onCantidad,
   onVelocidad,
 }: ColumnaFlotaProps) {
@@ -116,6 +134,13 @@ function ColumnaFlota({
         </div>
       </CampoConfiguracion>
 
+      <div className="mt-4">
+        <CampoConfiguracion label="Capacidad por unidad (paquetes)">
+          <Input type="number" min={1} max={65535} step={1} value={capacidad}
+            aria-label={`Capacidad de ${titulo.toLowerCase()} en paquetes`}
+            onChange={event => onCapacidad(event.target.value)} />
+        </CampoConfiguracion>
+      </div>
       <div className="mt-4">
         <CampoConfiguracion label="Velocidad promedio (km/h)">
           <Input

@@ -4,6 +4,7 @@ import { ArrowDownUp, Search, Truck } from "lucide-react";
 import type { MonitoreoResponseDto } from "@/api/monitoreo.dto";
 import type { PlanResponseDto } from "@/api/planificacion.dto";
 import type { TipoVehiculoResponseDto } from "@/api/flota.dto";
+import { AyudaFiltro } from "@/components/ui/AyudaFiltro";
 import { Card } from "@/components/ui/card";
 import { useUmbralesEjecucion } from "@/context/ConfiguracionContext";
 import { nivelSemaforo, type NivelSemaforo } from "@/features/configuracion/semaforo";
@@ -95,6 +96,12 @@ export function ListaVehiculos({
       .sort((a, b) => compararUnidades(a, b, orden, ascendente));
   }, [unidades, busqueda, rango, criterio, desde, hasta, orden, ascendente]);
 
+  const criterioOrden = orden === "ocupacion" ? "porcentaje de capacidad ocupada"
+    : orden === "salida" ? "hora de salida de la ruta"
+    : orden === "llegada" ? "hora de llegada a la próxima parada"
+    : orden === "odometro" ? "kilómetros recorridos en esta ejecución"
+    : orden === "codigo" ? "código de la unidad" : metricas[orden].toLowerCase();
+
   const botonSeleccionado = useRef<HTMLButtonElement>(null);
   const seleccionVisible = filas.some(fila => fila.vehiculo.id === seleccionId);
   useEffect(() => {
@@ -111,7 +118,7 @@ export function ListaVehiculos({
         <span className="text-[11px] text-slate-500">{filas.length} de {monitoreo.vehiculos.length}</span>
       </div>
 
-      <div className="mb-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_32px] gap-2">
+      <div className="mb-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_28px_24px] items-center gap-1.5">
         <div className="relative">
           <Search className="absolute left-2 top-1/2 size-4 -translate-y-1/2 text-slate-500" />
           <input
@@ -146,10 +153,21 @@ export function ListaVehiculos({
           aria-label={ascendente ? "Orden ascendente, cambiar a descendente" : "Orden descendente, cambiar a ascendente"}>
           {ascendente ? "↑" : "↓"}
         </button>
+        <AyudaFiltro etiqueta="orden de las unidades">
+          {`Ordena por ${criterioOrden}. ↑ muestra primero los valores menores y ↓ los mayores. Ambas flechas conservan los filtros.`}
+        </AyudaFiltro>
       </div>
       <ControlesDistanciaVehiculos rango={rango} cambiarRango={cambiarRango} criterio={criterio}
         cambiarCriterio={setCriterio} desde={desde} hasta={hasta} cambiarDesde={setDesde} cambiarHasta={setHasta} />
 
+      {seleccionId && !seleccionVisible && unidades.some(fila => fila.vehiculo.id === seleccionId) && (
+        <p className="mb-2 rounded-md border border-orange-500/40 px-2 py-1 text-xs text-slate-300">
+          {seleccionId} está seleccionada y queda fuera de los filtros.{" "}
+          <button type="button" className="text-orange-300 underline" onClick={() => {
+            setBusqueda(""); cambiarRango(""); setDesde(""); setHasta("");
+          }}>Limpiar filtros para verla</button>
+        </p>
+      )}
       <ul className="max-h-[430px] space-y-1 overflow-y-auto pr-1">
         {!filas.length && <li className="py-3 text-center text-xs text-slate-400">Ninguna unidad coincide con estos filtros.</li>}
         {filas.map(({ vehiculo, capacidad, ocupacion, ruta, entregas, paquetes, distancias }) => {
@@ -205,7 +223,7 @@ export function ListaVehiculos({
                     <p>{distancias.enParada ? "En parada" : "Hacia"} · {distancias.destino}
                       {" · "}{distancias.kmAlDestino.toFixed(1)} km · {distancias.minutosAlDestino.toFixed(0)} min hasta llegada</p>
                     <p>Llegada {formatearHora(distancias.llegada)} · Sale {formatearHora(distancias.salidaDestino)}</p>
-                    <p>{distancias.origen ? `Desde ${distancias.origen}: ${distancias.kmDesdeOrigen?.toFixed(1)} km · ${distancias.minutosDesdeOrigen?.toFixed(0)} min` : "Almacén de origen sin detalle"}</p>
+                    <p>{distancias.origen ? `Desde la salida de ${distancias.origen}: ${distancias.kmDesdeOrigen?.toFixed(1)} km · ${distancias.minutosDesdeOrigen?.toFixed(0)} min` : "Almacén de origen sin detalle"}</p>
                     <p>Ruta: {distancias.kmRecorridos.toFixed(1)} km recorridos · {distancias.kmRestantes.toFixed(1)} km restantes{distancias.estimada && " (estimado)"}</p>
                   </div>
                 )}

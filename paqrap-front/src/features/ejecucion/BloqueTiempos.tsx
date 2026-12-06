@@ -169,6 +169,11 @@ const formatoLima = new Intl.DateTimeFormat("es-PE", {
   hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
 });
 
+const formatoLimaBreve = new Intl.DateTimeFormat("es-PE", {
+  timeZone: "America/Lima", day: "2-digit", month: "2-digit", year: "2-digit",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+
 function formatearFechaHora(valorMs: number) {
   return Number.isFinite(valorMs) ? formatoLima.format(valorMs) : "—";
 }
@@ -227,13 +232,28 @@ function formatearDuracionCompacta(
 export function FranjaTiempos({
   escenario,
   instante,
-}: BloqueTiemposProps) {
+  compacta = false,
+}: BloqueTiemposProps & { compacta?: boolean }) {
   const tiempos = useTiemposEscenario(escenario, instante);
 
   const etiquetaSimulado =
     escenario.tipo === "DAY_TO_DAY"
       ? "Hora de operación"
       : "Hora simulada";
+
+  if (compacta) {
+    const fila = (etiqueta: string, instante: number, transcurrido: number) => (
+      <span className="grid grid-cols-[auto_auto_auto] items-baseline gap-x-1.5 whitespace-nowrap text-left">
+        <span className="text-slate-300">{etiqueta}</span>
+        <span>{Number.isFinite(instante) ? formatoLimaBreve.format(instante) : "—"}</span>
+        <span className="text-slate-400" title="Tiempo transcurrido">+{formatearDuracionCompacta(transcurrido)}</span>
+      </span>
+    );
+    return <span className="grid text-[10px] font-normal leading-[15px] tabular-nums text-slate-100">
+      {fila(escenario.tipo === "DAY_TO_DAY" ? "Operación" : "Simulada", tiempos.instanteSimuladoMs, tiempos.transcurridoSimulado)}
+      {escenario.tipo !== "DAY_TO_DAY" && fila("Real", tiempos.referenciaReal, tiempos.transcurridoReal)}
+    </span>;
+  }
 
   return (
     <div className="rounded-lg border border-slate-700 bg-[#11161d]/97 px-3 py-1.5 text-[11px] leading-4 text-slate-300 shadow-2xl">

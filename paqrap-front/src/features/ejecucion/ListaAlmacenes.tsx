@@ -82,6 +82,12 @@ export function ListaAlmacenes({
         />
       </div>
 
+      {seleccionId && monitoreo.almacenes.some(a => a.id === seleccionId) && !filtrados.some(a => a.id === seleccionId) && (
+        <p className="mb-2 rounded-md border border-orange-500/40 px-2 py-1 text-xs text-slate-300">
+          {seleccionId} está seleccionado y queda fuera de la búsqueda.{" "}
+          <button type="button" className="text-orange-300 underline" onClick={() => setBusqueda("")}>Limpiar búsqueda para verlo</button>
+        </p>
+      )}
       <ul className="space-y-2">
         {filtrados.map((almacen) => {
           const central = almacen.tipo === "CENTRAL";
@@ -109,7 +115,7 @@ export function ListaAlmacenes({
                     : "border-slate-800 bg-[#11161d] hover:border-orange-500/60",
                 ].join(" ")}
               >
-                <button type="button" className="w-full text-left"
+                <button type="button" aria-pressed={seleccionado} className="w-full text-left"
                   onClick={() => onSeleccionar({ tipo: "ALMACEN", id: almacen.id })}>
                 <div className="flex items-start justify-between gap-3">
                   <div>

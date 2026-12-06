@@ -62,14 +62,30 @@ export function despachosEnVentana(despachos: Despacho[], ahora: number, activa:
 /** El ID operativo de ruta puede reutilizarse. Cruzamos siempre con la versión que confirmó la entrega. */
 export function despachosConfirmados(porAlmacen: ReadonlyMap<string, Despacho[]>, lotes: LoteEntregaDto[], almacenId: string) {
   const indice = new Map<string, Map<number, Despacho>>();
-  for (const filas of porAlmacen.values()) for (const fila of filas) {
-    let paradas = indice.get(fila.rutaId);
-    if (!paradas) { paradas = new Map(); indice.set(fila.rutaId, paradas); }
-    paradas.set(fila.orden, fila);
+  if (lotes.some(lote => !lote.despacho)) {
+    for (const filas of porAlmacen.values()) for (const fila of filas) {
+      let paradas = indice.get(fila.rutaId);
+      if (!paradas) { paradas = new Map(); indice.set(fila.rutaId, paradas); }
+      paradas.set(fila.orden, fila);
+    }
   }
   const entregados: Despacho[] = [];
   let sinOrigen = 0;
   for (const lote of lotes) {
+    // La entrega confirmada conserva su procedencia aunque se reemplace la ruta o se cierre la ejecución.
+    if (lote.despacho) {
+      const despacho = lote.despacho;
+      const salida = Date.parse(despacho.salida ?? "");
+      if (!despacho.almacenId || !Number.isFinite(salida)) {
+        sinOrigen += lote.paquetes;
+      } else if (despacho.almacenId === almacenId) {
+        entregados.push({ almacenId, salida, llegada: Date.parse(lote.instante), x: despacho.x, y: despacho.y,
+          pedidoId: lote.pedidoId, paquetes: lote.paquetes, orden: lote.parada, rutaId: lote.rutaId,
+          vehiculoId: lote.vehiculoId, planId: lote.planId, planificadoEn: lote.planificadoEn });
+      }
+      continue;
+    }
+    // Compatibilidad con respuestas anteriores a la captura del origen en el servidor.
     const fila = indice.get(lote.rutaId)?.get(lote.parada);
     const mismoPlan = fila && (lote.planId != null || fila.planId != null
       ? lote.planId === fila.planId : lote.planificadoEn === fila.planificadoEn);

@@ -11,12 +11,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class ConfiguracionAveriaService {
     private final BreakdownTypeSettingsRepository repository;
     public ConfiguracionAveriaService(BreakdownTypeSettingsRepository repository) { this.repository = repository; }
-    public int duracionMenorMinutos() {
-        return repository.findById("MINOR").map(BreakdownTypeSettingsEntity::getRepairMinutes)
-                .orElse((int) BreakdownType.MINOR.minimumUnavailable().toMinutes());
+    public int duracionMinutos(BreakdownType tipo) {
+        return repository.findById(tipo.name()).map(BreakdownTypeSettingsEntity::getRepairMinutes)
+                .orElse(Math.toIntExact(tipo.minimumUnavailable().toMinutes()));
     }
     @Transactional
-    public int actualizarMenor(int minutos) {
-        return repository.save(new BreakdownTypeSettingsEntity(minutos)).getRepairMinutes();
+    public int actualizar(BreakdownType tipo, int minutos) {
+        return repository.save(new BreakdownTypeSettingsEntity(tipo, minutos)).getRepairMinutes();
     }
 }

@@ -60,12 +60,12 @@ export function DespachosAlmacen({ almacenId, ejecucionId, ahora, activa, visibl
       {error ? <p role="alert" className="text-orange-300">{error} <button type="button" className="underline" onClick={() => setIntento(i => i + 1)}>Reintentar</button></p>
         : !confirmadas ? <p>Consultando entregas…</p> : !confirmadas.detalleDisponible ? <p>Historial de entregas no disponible.</p>
         : <p className="text-slate-400">Confirmadas hasta {formato.format(new Date(confirmadas.instante))} (Lima).
-          {historico && historico.sinOrigen > 0 && ` En la ejecución hay ${historico.sinOrigen} paquetes confirmados cuyo almacén de salida no se puede verificar con el plan vigente.`}</p>}
+          {historico && historico.sinOrigen > 0 && ` En la ejecución hay ${historico.sinOrigen} paquetes confirmados sin un único almacén de salida verificable.`}</p>}
     </>}
     {historialListo && <>
       <p className="text-slate-300">{pedidos} {pedidos === 1 ? "pedido" : "pedidos"} · {paquetes} {paquetes === 1 ? "paquete" : "paquetes"}</p>
       {filas.length === 0 && <p className="text-slate-400">Sin despachos atribuibles a este almacén en la ventana.</p>}
-      {filas.slice(paginaReal * 20, (paginaReal + 1) * 20).map(fila => <div key={`${fila.rutaId}-${fila.orden}`} className="rounded bg-slate-800/70 p-2">
+      {filas.slice(paginaReal * 20, (paginaReal + 1) * 20).map(fila => <div key={`${fila.planId ?? fila.planificadoEn}-${fila.rutaId}-${fila.orden}-${fila.llegada}`} className="rounded bg-slate-800/70 p-2">
         <button type="button" className="font-medium text-orange-300 underline" onClick={() => onSeleccionar({ tipo: "PEDIDO", id: fila.pedidoId })}>{fila.pedidoId}</button>
         <span> · {fila.paquetes} paq.</span>
         <p>Destino ({fila.x}, {fila.y}){clientes.get(fila.pedidoId) && ` · Cliente ${clientes.get(fila.pedidoId)}`}</p>

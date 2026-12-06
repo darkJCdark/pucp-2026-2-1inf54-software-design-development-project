@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.pucp.paqrap.comun.error.ReglaNegocioException;
 import com.pucp.paqrap.modulos.escenarios.dto.EntregasCuatroHoras;
+import com.pucp.paqrap.modulos.escenarios.dto.EntregasCuatroHoras.Despacho;
 import com.pucp.paqrap.modulos.escenarios.dto.EntregasCuatroHoras.Lote;
 import com.pucp.paqrap.modulos.almacenes.persistence.WarehouseEntity;
 import com.pucp.paqrap.modulos.almacenes.persistence.WarehouseKind;
@@ -512,6 +513,13 @@ public Optional<Instant> refrigerioHasta(
             cargaPlanificada = vehiculo.getCurrentLoad();
         }
 
+        int cargaAnterior = vehiculo.getCurrentLoad();
+        if (cargaPlanificada > cargaAnterior) {
+            estado.registrarProcedencia(ruta.vehiculoId(), cargaAnterior, ruta.almacenInicialId(), ruta.salida());
+        } else if (cargaPlanificada == 0) {
+            estado.procedencias.remove(ruta.vehiculoId());
+        }
+
         RutaEnCurso enCurso = new RutaEnCurso(ruta, vehiculo.getCurrentX(), vehiculo.getCurrentY());
         // Mantener el último origen físico para las consultas de la flota. No interviene en la planificación.
         if (estado.almacenes == null) {
@@ -570,13 +578,29 @@ public Optional<Instant> refrigerioHasta(
 
         boolean cargaConfirmada = !ParadaResponse.ALMACEN.equals(parada.tipo()) || parada.paquetes() <= 0
                 || despachar(ejecucionId, ruta, indice, instante);
-        vehiculo(ejecucionId, ruta.vehiculoId()).ifPresent(vehiculo -> {
+        Optional<VehicleEntity> unidad = vehiculo(ejecucionId, ruta.vehiculoId());
+        if (ParadaResponse.ENTREGA.equals(parada.tipo()) &&
+                (unidad.isEmpty() || unidad.get().getCurrentLoad() < parada.paquetes())) {
+            // Una recarga rechazada puede dejar menos carga física que la contemplada por el plan.
+            estado.procedencias.remove(ruta.vehiculoId());
+        }
+        unidad.ifPresent(vehiculo -> {
+            if (ParadaResponse.ALMACEN.equals(parada.tipo()) && parada.paquetes() > 0 && cargaConfirmada) {
+                Instant salida = parada.fin();
+                if (salida != null && salida.isBefore(instante)) salida = instante;
+                estado.registrarProcedencia(ruta.vehiculoId(), vehiculo.getCurrentLoad(), parada.almacenId(), salida);
+            } else if (ParadaResponse.TRASVASE.equals(parada.tipo()) && parada.paquetes() > 0) {
+                estado.procedencias.remove(ruta.vehiculoId());
+            }
             int carga = cargaConfirmada && parada.cargaDespues() != null
                     ? parada.cargaDespues() : vehiculo.getCurrentLoad();
             vehiculo.moverA(parada.x(), parada.y(), carga);
         });
         if (ParadaResponse.ENTREGA.equals(parada.tipo())) {
             entregar(ejecucionId, estado, parada, ruta, instante);
+            if (Integer.valueOf(0).equals(parada.cargaDespues())) {
+                estado.procedencias.remove(ruta.vehiculoId());
+            }
         }
     }
     /** Suma la entrega (puede ser parcial); el pedido queda DELIVERED al completar todos sus paquetes. */
@@ -590,8 +614,11 @@ public Optional<Instant> refrigerioHasta(
         int previos = entregados - parada.paquetes();
         int confirmados = Math.min(parada.paquetes(), pedido.getPackages() - previos);
         if (confirmados > 0) {
+            Procedencia origen = estado.procedencias.get(ruta.vehiculoId());
+            Despacho despacho = new Despacho(origen != null ? origen.almacenId() : null,
+                    origen != null ? origen.salida() : null, parada.x(), parada.y());
             Lote lote = new Lote(pedido.getOrderId(), ruta.id(), ruta.vehiculoId(), parada.orden(), llegada,
-                    confirmados, previos, entregados >= pedido.getPackages(), estado.plan.planificadoEn(), ruta.planPersistedId(), pedido.getPackages());
+                    confirmados, previos, entregados >= pedido.getPackages(), estado.plan.planificadoEn(), ruta.planPersistedId(), pedido.getPackages(), despacho);
             estado.entregasRecientes.computeIfAbsent(llegada, hora -> new ArrayList<>()).add(lote);
         }
         if (entregados >= pedido.getPackages()) {
@@ -717,7 +744,22 @@ public Optional<Instant> refrigerioHasta(
 
     // ------------------------------------------------------------------ estado en memoria
 
+    private record Procedencia(String almacenId, Instant salida) { }
+
     private static final class EstadoEjecucion {
+        // Metadatos exclusivos de lectura, acotados a una procedencia por vehículo.
+        private final Map<String, Procedencia> procedencias = new HashMap<>();
+
+        private void registrarProcedencia(String vehiculoId, int cargaAnterior, String almacenId, Instant salida) {
+            Procedencia previa = procedencias.get(vehiculoId);
+            if (almacenId != null && salida != null && (cargaAnterior == 0 ||
+                    (previa != null && almacenId.equals(previa.almacenId())))) {
+                procedencias.put(vehiculoId, new Procedencia(almacenId, salida));
+            } else {
+                procedencias.remove(vehiculoId);
+            }
+        }
+
         /** Lo escribe el motor en su hilo y lo lee el registro de averías: volatile para ver el último. */
         private volatile PlanResponse plan;
         private Map<Location, String> almacenes;

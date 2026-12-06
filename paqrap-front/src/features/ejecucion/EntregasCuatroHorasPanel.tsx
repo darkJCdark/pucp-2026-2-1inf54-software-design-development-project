@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { AyudaFiltro } from "@/components/ui/AyudaFiltro";
 import type { EntregasCuatroHorasDto } from "@/api/escenarios.dto";
 import { escenariosService } from "@/services/escenarios.service";
 import { filtrarEntregas, paginaEntregas, type PeriodoEntrega, type VistaEntrega } from "./entregasCuatroHoras";
@@ -58,7 +59,7 @@ export function EntregasCuatroHorasPanel({ ejecucionId, activa, visible, onSelec
 
   return (
     <section aria-label="Entregas de cuatro horas" className="space-y-2">
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-1.5">
         <select className={control} value={periodo} aria-label="Ventana de entregas"
           onChange={e => { setPeriodo(e.target.value as PeriodoEntrega); setPagina(0); }}>
           <option value="entregadas">Últimas 4 horas</option>
@@ -69,6 +70,9 @@ export function EntregasCuatroHorasPanel({ ejecucionId, activa, visible, onSelec
           <option value="pedidos">Pedidos completos</option>
           <option value="paquetes">Paquetes individuales</option>
         </select>
+        <AyudaFiltro etiqueta="ventana y tipo de entrega">
+          {`${periodo === "entregadas" ? "Últimas 4 h: entregas confirmadas" : "Próximas 4 h: entregas previstas por el plan"}, según el reloj de esta ejecución. ${paquetes ? "Cada fila representa un paquete, incluso si el pedido se entrega por partes." : "Un pedido cuenta en la ventana en que se entrega su último paquete."}`}
+        </AyudaFiltro>
       </div>
       <input className={`${control} w-full`} type="search" aria-label="Buscar en las entregas de cuatro horas"
         placeholder="Buscar por pedido o vehículo" value={busqueda}

@@ -12,6 +12,7 @@ import com.pucp.paqrap.modulos.redvial.entity.Location;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -45,12 +46,16 @@ class ConfiguracionAveriaApiTest {
     @MockBean ContextoSimulacion contexto;
 
     private long registrar(String vehiculo) throws Exception {
+        return registrar(vehiculo, "MINOR");
+    }
+
+    private long registrar(String vehiculo, String tipo) throws Exception {
         vehiculos.save(new VehicleEntity(vehiculo, VehicleType.CAR, VehicleOperationalStatus.AVAILABLE));
         when(contexto.instanteSimulado(5L)).thenReturn(Optional.of(HORA));
         when(contexto.ejecutadoHasta(5L)).thenReturn(Optional.empty());
         when(contexto.posicionEstimada(5L, vehiculo, HORA)).thenReturn(Optional.empty());
         String contenido = mvc.perform(post("/api/incidencias/averias").contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(java.util.Map.of("vehiculoId", vehiculo, "tipo", "MINOR", "ejecucionId", 5))))
+                .content(json.writeValueAsString(java.util.Map.of("vehiculoId", vehiculo, "tipo", tipo, "ejecucionId", 5))))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         return json.readTree(contenido).get("id").asLong();
     }
@@ -96,5 +101,37 @@ class ConfiguracionAveriaApiTest {
                 .content(String.format("{%cduracionMinutos%c:%s}", 34, 34, valor))).andExpect(status().isBadRequest());
         mvc.perform(get(URL)).andExpect(jsonPath("$.duracionMinutos").value(120));
         assertEquals(0, averias.count());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "INTERMEDIATE, 240, 360, 2026-01-05T19:00:00Z, 2026-01-05T21:00:00Z",
+            "MAJOR, 2880, 4320, 2026-01-07T20:00:00Z, 2026-01-08T20:00:00Z"
+    })
+    void conservaHistorialYRetornoAlCentral(String tipo, int original, int nueva, String finOriginal, String finNuevo) throws Exception {
+        String urlTipo = "/api/incidencias/averias/configuracion/" + tipo;
+        mvc.perform(get(urlTipo)).andExpect(status().isOk()).andExpect(jsonPath("$.duracionMinutos").value(original));
+        long antes = registrar("TA01", tipo);
+        mvc.perform(put(urlTipo).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(java.util.Map.of("duracionMinutos", nueva))))
+                .andExpect(status().isOk());
+        long despues = registrar("TA02", tipo);
+        entityManager.flush();
+        entityManager.clear();
+        assertNull(jdbc.queryForObject("select minor_repair_minutes from breakdown_events where breakdown_id=?", Integer.class, antes));
+        mvc.perform(get("/api/incidencias/averias/{id}", antes)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.indisponibleHasta").value(finOriginal))
+                .andExpect(jsonPath("$.regresaAlCentralEn").value("2026-01-05T19:00:00Z"));
+        mvc.perform(get("/api/incidencias/averias/{id}", despues)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.indisponibleHasta").value(finNuevo))
+                .andExpect(jsonPath("$.regresaAlCentralEn").value("2026-01-05T19:00:00Z"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"INTERMEDIATE,239","INTERMEDIATE,961","MAJOR,2879"})
+    void protegeLosLimitesDelCaso(String tipo, int minutos) throws Exception {
+        mvc.perform(put("/api/incidencias/averias/configuracion/" + tipo).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(java.util.Map.of("duracionMinutos", minutos))))
+                .andExpect(status().isBadRequest());
     }
 }

@@ -20,6 +20,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.nio.charset.StandardCharsets;
+import org.springframework.mock.web.MockMultipartFile;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -143,6 +146,36 @@ class FlotaApiTest {
         mvc.perform(get("/api/flota/vehiculos/TA99"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.mensaje").value("Vehículo no encontrado: TA99"));
+    }
+
+    private MockMultipartFile calendario(String contenido) {
+        return new MockMultipartFile("archivo", "calendario.csv", "text/csv", contenido.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void importaTodoElCalendarioSinDuplicarFechasAlRepetirElArchivo() throws Exception {
+        var archivo = calendario("\uFEFFvehiculoId;fecha\r\nTA01;2026-01-10\r\nTM01;2026-01-20\r\nTM01;2026-01-20\r\n");
+        mvc.perform(multipart("/api/flota/mantenimientos/carga").file(archivo))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.programados").value(1))
+                .andExpect(jsonPath("$.yaProgramados").value(1)).andExpect(jsonPath("$.filasRepetidas").value(1));
+        mvc.perform(multipart("/api/flota/mantenimientos/carga").file(archivo))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.programados").value(0))
+                .andExpect(jsonPath("$.yaProgramados").value(2));
+        mvc.perform(get("/api/flota/mantenimientos").param("vehiculoId", "TM01"))
+                .andExpect(jsonPath("$", hasSize(1))).andExpect(jsonPath("$[0].fecha").value("2026-01-20"));
+        mvc.perform(delete("/api/flota/mantenimientos/TM01/2026-01-20")).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void informaLaLineaInvalidaYSoloImportaArchivosCompletos() throws Exception {
+        for (String invalida : java.util.List.of("TM01,2026-02-31", "ZZ99,2026-02-19", "TM01,2026-02-19,EXTRA")) {
+            mvc.perform(multipart("/api/flota/mantenimientos/carga")
+                            .file(calendario("vehiculoId,fecha\nTA01,2026-02-10\n" + invalida)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.mensaje").value(org.hamcrest.Matchers.containsString("Línea 3")));
+        }
+        mvc.perform(get("/api/flota/mantenimientos").param("desde", "2026-02-01"))
+                .andExpect(jsonPath("$", hasSize(0)));
     }
 
     @Test

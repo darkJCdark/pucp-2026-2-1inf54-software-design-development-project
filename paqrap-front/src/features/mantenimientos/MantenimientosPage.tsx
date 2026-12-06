@@ -7,6 +7,7 @@ import {
 
 import {
   CalendarPlus,
+  Upload,
   Loader2,
   RefreshCcw,
   Trash2,
@@ -14,6 +15,7 @@ import {
 
 import type {
   MantenimientoResponseDto,
+  CargaMantenimientosResponseDto,
 } from "@/api/mantenimientos.dto";
 
 import type {
@@ -53,6 +55,30 @@ export default function MantenimientosPage() {
 
   const [error, setError] =
     useState<string | null>(null);
+
+  const [archivo, setArchivo] = useState<File | null>(null);
+  const [resultadoCarga, setResultadoCarga] = useState<CargaMantenimientosResponseDto | null>(null);
+  const [importando, setImportando] = useState(false);
+
+  async function importar(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!archivo) return;
+    const formulario = event.currentTarget;
+    setImportando(true);
+    setError(null);
+    setResultadoCarga(null);
+    try {
+      const resumen = await mantenimientosService.cargarArchivo(archivo);
+      formulario.reset();
+      setArchivo(null);
+      setResultadoCarga(resumen);
+      await cargar();
+    } catch (causa) {
+      setError(mensajeError(causa, "No fue posible importar los mantenimientos."));
+    } finally {
+      setImportando(false);
+    }
+  }
 
   useEffect(() => {
     void cargar();
@@ -198,12 +224,13 @@ export default function MantenimientosPage() {
       </div>
 
       {error && (
-        <div className="mb-4 rounded-md border border-red-900 bg-red-950/30 px-4 py-3 text-sm text-red-400">
+        <div role="alert" className="mb-4 rounded-md border border-red-900 bg-red-950/30 px-4 py-3 text-sm text-red-400">
           {error}
         </div>
       )}
 
       <div className="grid gap-4 xl:grid-cols-[340px_minmax(0,1fr)]">
+        <div className="space-y-4">
         <form
           onSubmit={programar}
           className="h-fit rounded-lg border border-slate-800 bg-[#11161d] p-4"
@@ -251,7 +278,7 @@ export default function MantenimientosPage() {
 
           <button
             type="submit"
-            disabled={guardando || !vehiculoId}
+            disabled={guardando || importando || !vehiculoId}
             className="mt-4 flex w-full items-center justify-center gap-2 rounded-md bg-orange-500 px-4 py-2 text-sm font-semibold hover:bg-orange-600 disabled:opacity-50"
           >
             {guardando && (
@@ -260,6 +287,27 @@ export default function MantenimientosPage() {
             Programar
           </button>
         </form>
+        <form onSubmit={importar} className="rounded-lg border border-slate-800 bg-[#11161d] p-4">
+          <h2 className="flex items-center gap-2 font-semibold"><Upload className="size-4 text-orange-400" /> Importar calendario</h2>
+          <label className="mt-3 block text-sm text-slate-300">Archivo CSV
+            <input type="file" accept=".csv,text/csv" disabled={guardando || importando}
+              className="mt-1 block w-full text-xs file:mr-2 file:rounded file:border-0 file:bg-slate-700 file:p-2 file:text-white"
+              onChange={e => { setArchivo(e.target.files?.[0] ?? null); setResultadoCarga(null); setError(null); }} />
+          </label>
+          <details className="mt-2 text-xs text-slate-400">
+            <summary className="cursor-pointer">Formato y ejemplo</summary>
+            <p className="mt-1">Usa el código de la flota y la fecha local de mantenimiento. Se admite coma o punto y coma.</p>
+            <pre className="mt-1 rounded bg-slate-900 p-2 text-slate-200">{"vehiculoId,fecha\nTA01,2026-12-09\nTM01,2026-12-10"}</pre>
+          </details>
+          <button type="submit" disabled={!archivo || guardando || importando}
+            className="mt-3 w-full rounded-md border border-orange-500/60 px-3 py-2 text-sm font-semibold text-orange-300 hover:bg-orange-950/30 disabled:opacity-50">
+            {importando ? "Importando…" : "Importar mantenimientos"}
+          </button>
+          {resultadoCarga && <p role="status" className="mt-2 text-xs text-slate-300">
+            Nuevos: {resultadoCarga.programados} · Ya programados: {resultadoCarga.yaProgramados} · Filas repetidas: {resultadoCarga.filasRepetidas}
+          </p>}
+        </form>
+        </div>
 
         <section className="overflow-hidden rounded-lg border border-slate-800 bg-[#11161d]">
           {cargando ? (
@@ -305,7 +353,7 @@ export default function MantenimientosPage() {
                       <td className="px-4 py-3 text-right">
                         <button
                           type="button"
-                          disabled={guardando}
+                          disabled={guardando || importando}
                           onClick={() =>
                             void cancelar(
                               mantenimiento,

@@ -91,20 +91,23 @@ export function BarraEstadoMapa({
         onClick={() => onCambiarAbierto(!abierto)}
         aria-expanded={abierto}
         aria-controls={idPanel}
+        aria-label={abierto ? "Compactar paneles" : "Paneles"}
+        aria-describedby={`${idPanel}-tiempos${!abierto && resumen.tono !== "ok" ? ` ${idPanel}-alerta` : ""}`}
         title={abierto ? "Compactar todos los paneles" : `Mostrar los paneles del mapa · ${titulo} · ${estadoTexto}`}
         className={cn(
-          "pointer-events-auto flex h-10 shrink-0 items-center gap-2 rounded-xl border bg-[#11161d] px-3.5 text-sm font-semibold text-white shadow-lg hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-orange-400",
+          "pointer-events-auto flex min-h-10 max-w-full shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 py-1 text-left rounded-xl border bg-[#11161d] px-3.5 text-sm font-semibold text-white shadow-lg hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-orange-400",
           abierto ? "border-orange-500" : "border-slate-600",
         )}
       >
         <Menu aria-hidden="true" className="size-4 text-orange-400" />
         {abierto ? "Compactar paneles" : "Paneles"}
         {!abierto && resumen.tono !== "ok" && (
-          <span className={cn("inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs",
+          <span id={`${idPanel}-alerta`} className={cn("inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs",
             colapso ? "bg-red-950 text-red-300" : "bg-amber-950 text-amber-300")}>
             <AlertTriangle aria-hidden="true" className="size-3.5" />{resumen.texto}
           </span>
         )}
+        <span id={`${idPanel}-tiempos`} className="border-l border-slate-700 pl-2">{tiempos}</span>
         <ChevronDown aria-hidden="true" className={cn("size-4 text-slate-400", abierto && "rotate-180")} />
       </button>
 
@@ -153,7 +156,6 @@ export function BarraEstadoMapa({
             etiqueta="Entregados"
             ayuda="Pedidos ya entregados"
           />
-          {tiempos}
         </div>
 
         {children}

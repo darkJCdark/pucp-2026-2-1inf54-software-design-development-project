@@ -9,6 +9,8 @@ import {
   calcularVistaAjustada,
   calcularVistaCentrada,
   interpolarVista,
+  factorZoomRueda,
+  vistaConZoom,
   limitarEscala,
   margenesPaneles,
   pantallaAMapa,
@@ -178,5 +180,24 @@ describe("calcularVistaAjustada", () => {
     const vista = calcularVistaAjustada(rect, 900, 600, margenes, 0, 0);
     const centroRectX = (rect.x + rect.ancho / 2) * vista.escala + vista.x;
     expect(centroRectX).toBeCloseTo(450);
+  });
+});
+
+describe("zoom continuo bajo el puntero", () => {
+  it("distingue el gesto fino del grueso y normaliza líneas y páginas", () => {
+    expect(factorZoomRueda(-1, 0, 600)).toBeLessThan(factorZoomRueda(-40, 0, 600));
+    expect(factorZoomRueda(-1, 1, 600)).toBe(factorZoomRueda(-16, 0, 600));
+    expect(factorZoomRueda(1, 2, 180)).toBe(factorZoomRueda(180, 0, 180));
+    expect(factorZoomRueda(0, 0, 600)).toBe(1);
+  });
+  it("conserva el ancla al invertir el gesto y al llegar al máximo", () => {
+    const inicial = { escala: 1, x: 10, y: -30 };
+    const puntero = { x: 300, y: 220 };
+    const destino = vistaConZoom(inicial, puntero, 1.3);
+    expect(pantallaAMapa(puntero, destino)).toEqual(pantallaAMapa(puntero, inicial));
+    expect(vistaConZoom(destino, puntero, 1 / 1.3).escala).toBeCloseTo(1);
+    const limite = vistaConZoom(inicial, puntero, 100);
+    expect(limite.escala).toBe(ESCALA_MAXIMA);
+    expect(vistaConZoom(limite, puntero, 2)).toBe(limite);
   });
 });

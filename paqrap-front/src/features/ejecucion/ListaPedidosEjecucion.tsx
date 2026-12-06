@@ -10,6 +10,7 @@ import {
   Search,
 } from "lucide-react";
 
+import { AyudaFiltro } from "@/components/ui/AyudaFiltro";
 import type { ProductoDelPlan } from "./repartoPedido";
 import { EntregasCuatroHorasPanel } from "./EntregasCuatroHorasPanel";
 
@@ -109,6 +110,13 @@ const PESTANAS: {
   },
   { valor: "VENTANA", etiqueta: "Entregas de 4 h" },
 ];
+
+const AYUDA_PESTANA: Record<Pestana, string> = {
+  PLANIFICADOS: "Pedidos con una entrega asignada en el plan vigente que aún tienen paquetes por entregar.",
+  ENTREGADOS: "Pedidos de esta ejecución que ya recibieron todos sus paquetes.",
+  TODOS: "Incluye todos los estados. Al ordenar por vencimiento, los pedidos entregados se ocultan hasta que busques un pedido o cliente.",
+  VENTANA: "Consulta entregas confirmadas o previstas dentro de cuatro horas del reloj de esta ejecución.",
+};
 
 export function ListaPedidosEjecucion({
   ejecucionId, actualizarVentana, panelVisible,
@@ -351,7 +359,7 @@ export function ListaPedidosEjecucion({
         </span>
       </div>
 
-      <div className="mb-3 flex flex-wrap gap-1">
+      <div className="mb-3 flex flex-wrap items-center gap-1">
         {PESTANAS.map(
           ({
             valor,
@@ -378,6 +386,7 @@ export function ListaPedidosEjecucion({
             </button>
           ),
         )}
+        <AyudaFiltro etiqueta="vista de pedidos">{AYUDA_PESTANA[pestana]}</AyudaFiltro>
       </div>
 
       {pestana === "VENTANA" ? (

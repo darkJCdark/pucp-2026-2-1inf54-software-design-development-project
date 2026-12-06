@@ -11,5 +11,15 @@ public record EntregasCuatroHoras(Instant instante, boolean detalleDisponible, L
 
     /** Un lote es el número de paquetes de un pedido atendidos en una parada de una ruta. */
     public record Lote(String pedidoId, String rutaId, String vehiculoId, int parada, Instant instante,
-                       int paquetes, int acumuladoPrevio, boolean completa, Instant planificadoEn, Long planId, int totalPedido) { }
+                       int paquetes, int acumuladoPrevio, boolean completa, Instant planificadoEn, Long planId, int totalPedido,
+                       Despacho despacho) {
+        public Lote(String pedidoId, String rutaId, String vehiculoId, int parada, Instant instante,
+                    int paquetes, int acumuladoPrevio, boolean completa, Instant planificadoEn, Long planId, int totalPedido) {
+            this(pedidoId, rutaId, vehiculoId, parada, instante, paquetes, acumuladoPrevio, completa, planificadoEn,
+                    planId, totalPedido, null);
+        }
+    }
+
+    /** Destino confirmado incluso si una carga mixta impide certificar un único almacén de salida. */
+    public record Despacho(String almacenId, Instant salida, int x, int y) { }
 }

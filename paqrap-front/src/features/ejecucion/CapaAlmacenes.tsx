@@ -8,6 +8,7 @@ import type {
 
 import {
   Group,
+  Path,
   Rect,
   Text,
 } from "react-konva";
@@ -267,35 +268,16 @@ function CapaAlmacenesBase({
                 }
               />
 
-              <Text
-                x={-19}
-                y={-6}
-
-                width={
-                  38
-                }
-
-                align="center"
-
-                text={
-                  central
-                    ? "C"
-                    : "ALM"
-                }
-
-                fontSize={
-                  central
-                    ? 19
-                    : 11
-                }
-
-                fontStyle="bold"
-
-                fill={
-                  central
-                    ? "#ffffff"
-                    : color
-                }
+              <Path
+                name="simbolo-almacen"
+                x={-12}
+                y={-12}
+                data="M2 9L12 3L22 9V21H2Z M6 21V12H18V21 M6 15H18 M6 18H18"
+                stroke={central ? "#ffffff" : "#0f172a"}
+                strokeWidth={1.9}
+                lineJoin="round"
+                lineCap="round"
+                listening={false}
               />
 
               <Text

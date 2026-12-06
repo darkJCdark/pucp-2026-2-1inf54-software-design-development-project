@@ -229,3 +229,21 @@ export function interpolarVista(
     y: desde.y + (hasta.y - desde.y) * k,
   };
 }
+
+
+/** La rueda informa píxeles, líneas o páginas. Un gesto pequeño debe producir un ajuste pequeño. */
+export function factorZoomRueda(delta: number, modo: number, alto: number): number {
+  const unidad = modo === 1 ? 16 : modo === 2 ? Math.max(alto, 1) : 1;
+  const pixeles = Math.max(-240, Math.min(240, delta * unidad));
+  return Number.isFinite(pixeles) ? Math.exp(-pixeles / 650) : 1;
+}
+
+/** Conserva bajo el puntero el mismo punto de la cuadrícula. */
+export function vistaConZoom(vista: Vista, puntero: Punto, factor: number): Vista {
+  if (!Number.isFinite(factor) || factor <= 0) return vista;
+  const escala = limitarEscala(vista.escala * factor);
+  if (escala === vista.escala) return vista;
+  const razon = escala / vista.escala;
+  return { escala, x: puntero.x - (puntero.x - vista.x) * razon,
+    y: puntero.y - (puntero.y - vista.y) * razon };
+}

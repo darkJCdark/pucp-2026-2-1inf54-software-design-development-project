@@ -83,6 +83,8 @@ export interface LoteEntregaDto {
   totalPedido: number;
   planificadoEn: string;
   planId: number | null;
+  /** Disponible en lotes confirmados por el ejecutor que conserva el origen de la carga. */
+  despacho?: { almacenId: string | null; salida: string | null; x: number; y: number } | null;
 }
 
 export interface EntregasCuatroHorasDto {

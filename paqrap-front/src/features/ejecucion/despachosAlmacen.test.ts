@@ -50,4 +50,14 @@ describe("despachos de almacenes a clientes", () => {
     expect(datos.entregados[0]).toMatchObject({ llegada: Date.parse(hora(1.2)), paquetes: 1 });
     expect(datos.sinOrigen).toBe(1);
   });
+  it("conserva origen, coordenadas y hora al retirar el plan y no reasigna carga mixta", () => {
+    const lote: LoteEntregaDto = { pedidoId: "P1", rutaId: "R1", vehiculoId: "TM1", parada: 1, instante: hora(1.2),
+      paquetes: 1, acumuladoPrevio: 0, completa: false, totalPedido: 2, planificadoEn: hora(0), planId: 1,
+      despacho: { almacenId: "EAST", salida: hora(0.3), x: 18, y: 22 } };
+    const mezcla = { ...lote, despacho: { ...lote.despacho!, almacenId: null, salida: null } };
+    expect(despachosConfirmados(new Map(), [lote], "EAST").entregados[0]).toMatchObject({
+      x: 18, y: 22, salida: Date.parse(hora(0.3)), pedidoId: "P1", paquetes: 1,
+    });
+    expect(despachosConfirmados(crear(parada(1, {})), [lote, mezcla], "CENTRAL")).toEqual({ entregados: [], sinOrigen: 1 });
+  });
 });

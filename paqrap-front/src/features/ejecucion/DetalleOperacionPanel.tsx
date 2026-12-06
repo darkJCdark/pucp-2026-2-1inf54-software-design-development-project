@@ -33,6 +33,7 @@ interface Props {
   instante: string;
   plan?: PlanResponseDto | null;
   onCerrar: () => void;
+  onVerEnLista?: () => void;
   onSeleccionar: (seleccion: SeleccionDetalleOperacion) => void;
 }
 
@@ -41,7 +42,7 @@ type RespuestaDetalle =
   | { tipo: "PEDIDO"; data: PedidoDetalleResponseDto }
   | { tipo: "ALMACEN"; data: AlmacenDetalleResponseDto };
 
-export function DetalleOperacionPanel({ seleccion, ejecucionId, instante, plan, onCerrar, onSeleccionar }: Props) {
+export function DetalleOperacionPanel({ seleccion, ejecucionId, instante, plan, onCerrar, onSeleccionar, onVerEnLista }: Props) {
   const [respuesta, setRespuesta] = useState<RespuestaDetalle | null>(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -106,6 +107,10 @@ export function DetalleOperacionPanel({ seleccion, ejecucionId, instante, plan, 
             Detalle operativo
           </p>
           <h3 className="mt-1 truncate font-semibold">{seleccion.id}</h3>
+          {onVerEnLista && seleccion.tipo !== "PEDIDO" && <button type="button" onClick={onVerEnLista}
+            className="mt-1 text-xs text-orange-300 underline focus-visible:outline focus-visible:outline-orange-400">
+            Ver en la lista de {seleccion.tipo === "VEHICULO" ? "unidades" : "almacenes"}
+          </button>}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <button
@@ -288,7 +293,7 @@ function DetalleAlmacen({ detalle }: { detalle: AlmacenDetalleResponseDto }) {
           detalle.movimientos.slice(-10).reverse().map((movimiento) => (
             <div key={movimiento.id} className="rounded-md bg-slate-800/60 p-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium">{movimiento.tipo}</span>
+                <span className="text-xs font-medium">{movimiento.tipo === "DISPATCH" ? "Despacho" : movimiento.tipo === "RECHARGE" ? "Recarga" : movimiento.tipo}</span>
                 <span className="text-[10px] text-slate-400">{movimiento.cantidad} uds.</span>
               </div>
               <p className="mt-1 text-[10px] text-slate-500">

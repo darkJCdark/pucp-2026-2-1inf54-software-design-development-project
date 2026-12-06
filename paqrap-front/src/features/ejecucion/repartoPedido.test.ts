@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { PlanResponseDto, RutaResponseDto, ParadaResponseDto } from "@/api/planificacion.dto";
-import { repartosDePedido, rutaDeProducto } from "./repartoPedido";
+import { referenciaPaquete, repartosDePedido, rutaDeProducto } from "./repartoPedido";
 
 function parada(orden: number, pedidoId: string, paquetes: number): ParadaResponseDto {
   return { orden, tipo: "ENTREGA", pedidoId, paquetes, almacenId: null, x: 7, y: 2,
@@ -21,6 +21,13 @@ describe("rutas de un envío fraccionado", () => {
   it("incluye cada entrega incluso si dos corresponden a la misma unidad", () => {
     expect(repartosDePedido(plan, "P1").map(({ ruta, parada }) => [ruta.id, parada.paquetes]))
       .toEqual([["R1",4],["R2",3],["R2",2]]);
+  });
+  it("la referencia visible distingue versión, ruta, parada y paquete sin generar filas por paquete", () => {
+    expect(referenciaPaquete(seleccionado)).toBe("17 / R2 / 1 / 2");
+    const referencias = [seleccionado, { ...seleccionado, rutaId: "R1" }, { ...seleccionado, numero: 1 },
+      { ...seleccionado, orden: 2 }, { ...seleccionado, planId: 18 },
+      { ...seleccionado, planId: null }].map(referenciaPaquete);
+    expect(new Set(referencias).size).toBe(referencias.length);
   });
   it("localiza solo la ruta del paquete dentro de la parada elegida", () => {
     expect(rutaDeProducto(plan, "P1", seleccionado)).toBe("R2");
