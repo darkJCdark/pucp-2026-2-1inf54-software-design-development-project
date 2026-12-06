@@ -67,7 +67,7 @@ function CapaReticulaBase({
           geometria.alto
         }
         fill="#ffffff"
-        stroke="#64748b"
+        stroke="#475569"
         strokeWidth={
           1.5
         }
@@ -103,14 +103,15 @@ function CapaReticulaBase({
             stroke={
               x % 5 ===
               0
-                ? "#94a3b8"
-                : "#dbe4ef"
+                ? "#64748b"
+                : "#b5c2d1"
             }
+            strokeScaleEnabled={false}
             strokeWidth={
               x % 5 ===
               0
-                ? 0.8
-                : 0.35
+                ? 1.25
+                : 0.8
             }
           />
         ),
@@ -146,14 +147,15 @@ function CapaReticulaBase({
             stroke={
               y % 5 ===
               0
-                ? "#94a3b8"
-                : "#dbe4ef"
+                ? "#64748b"
+                : "#b5c2d1"
             }
+            strokeScaleEnabled={false}
             strokeWidth={
               y % 5 ===
               0
-                ? 0.8
-                : 0.35
+                ? 1.25
+                : 0.8
             }
           />
         ),

@@ -49,8 +49,8 @@ describe("teclaCierraPanel", () => {
 });
 
 describe("BarraEstadoMapa", () => {
-  it("muestra siempre escenario, estado, contadores, alertas y tiempos con palabras completas", () => {
-    const html = renderizar(false);
+  it("muestra escenario, estado, contadores, alertas y tiempos al expandir", () => {
+    const html = renderizar(true);
     expect(html).toContain("Simulación #30");
     expect(html).toContain("En ejecución");
     expect(html).toContain("Pendientes");
@@ -64,17 +64,22 @@ describe("BarraEstadoMapa", () => {
     const plegado = renderizar(false);
     expect(plegado).toContain("tarjetas-del-panel");
     expect(plegado).toContain('aria-expanded="false"');
-    expect(plegado).toMatch(/class="[^"]*hidden[^"]*"[^>]*><p>tarjetas-del-panel/);
+    const [control, panel] = plegado.split('hidden=""');
+    expect(control).toContain("Paneles");
+    expect(control.match(/<button\b/g)).toHaveLength(1);
+    expect(panel).toContain("franja-de-tiempos");
+    expect(panel).toContain("tarjetas-del-panel");
   });
 
   it("con el panel abierto muestra las tarjetas", () => {
     const abierto = renderizar(true);
     expect(abierto).toContain('aria-expanded="true"');
-    expect(abierto).not.toMatch(/class="[^"]*\bhidden\b[^"]*"[^>]*><p>tarjetas-del-panel/);
+    expect(abierto).toContain("Compactar paneles");
+    expect(abierto).not.toContain(' hidden=""');
   });
 
   it("avisa las alertas y el colapso en el botón", () => {
-    expect(renderizar(false, 2)).toContain("2 alertas");
-    expect(renderizar(false, 0, true)).toContain("Colapso registrado");
+    expect(renderizar(false, 2).split("</button>")[0]).toContain("2 alertas");
+    expect(renderizar(false, 0, true).split("</button>")[0]).toContain("Colapso registrado");
   });
 });

@@ -46,7 +46,8 @@ export function periodosRequeridos(
 
   const fin = new Date(inicio.getTime());
   if (escenario === "SIMULACION_5D") {
-    fin.setUTCDate(fin.getUTCDate() + 5);
+    // Java valida hasta inicio + 5 días menos un nanosegundo. Para comparar meses basta 1 ms.
+    fin.setTime(inicio.getTime() + 5 * 24 * 60 * 60 * 1000 - 1);
   }
 
   const resultado: string[] = [];
@@ -65,6 +66,51 @@ export function periodosRequeridos(
   }
 
   return resultado;
+}
+
+function periodoSiguiente(periodo: string) {
+  const [anio, mes] = periodo.split("-").map(Number);
+  return mes === 12 ? `${anio + 1}-01` : `${anio}-${String(mes + 1).padStart(2, "0")}`;
+}
+
+/** Colapso requiere ventas del mes de inicio y permite precargar también el mes siguiente. */
+export function periodosAdmitidos(escenario: Escenario, inicioSimulado: string) {
+  const requeridos = periodosRequeridos(escenario, inicioSimulado);
+  if (escenario !== "COLAPSO" || requeridos.length === 0) return requeridos;
+  return [requeridos[0], periodoSiguiente(requeridos[0])];
+}
+
+/** Una fecha elegida en el calendario también puede cubrir meses ya importados. */
+export function mesInicialAutomatico(archivos: File[], inicioActual: string, inicioPorArchivo: boolean) {
+  if (!archivos.length || (inicioActual && !inicioPorArchivo)) return null;
+  return periodoDesdeArchivoVentas(archivos[0].name);
+}
+
+export function seleccionarArchivosMensuales(
+  anteriores: File[], seleccion: File[], accion: "reemplazar" | "agregar",
+  leerPeriodo: (nombre: string) => string | null, ejemplo: string,
+): File[] {
+  const porMes = new Map<string, File>();
+  if (accion === "agregar") {
+    for (const archivo of anteriores) {
+      const mes = leerPeriodo(archivo.name);
+      if (mes) porMes.set(mes, archivo);
+    }
+  }
+  const nuevosMeses = new Set<string>();
+  for (const archivo of seleccion) {
+    const mes = leerPeriodo(archivo.name);
+    if (!mes) throw new Error(`Nombre no válido: ${archivo.name}. Ejemplo: ${ejemplo}.`);
+    if (nuevosMeses.has(mes)) throw new Error(`Selecciona un solo archivo por mes. Se repite ${periodoLegible(mes)}.`);
+    nuevosMeses.add(mes);
+    porMes.set(mes, archivo);
+  }
+  const meses = [...porMes.keys()].sort();
+  if (meses.length > 2) throw new Error("Se admiten hasta dos meses. Usa «Reemplazar archivos» para cambiar la selección.");
+  if (meses.length === 2 && periodoSiguiente(meses[0]) !== meses[1]) {
+    throw new Error("Los dos meses deben ser consecutivos, por ejemplo diciembre y enero.");
+  }
+  return meses.map((mes) => porMes.get(mes)!);
 }
 
 /**

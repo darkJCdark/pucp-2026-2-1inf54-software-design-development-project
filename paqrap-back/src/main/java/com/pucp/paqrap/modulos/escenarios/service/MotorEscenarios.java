@@ -3,6 +3,7 @@ package com.pucp.paqrap.modulos.escenarios.service;
 import com.pucp.paqrap.comun.error.RecursoNoEncontradoException;
 import com.pucp.paqrap.comun.error.ReglaNegocioException;
 import com.pucp.paqrap.config.EscenariosProperties;
+import com.pucp.paqrap.modulos.escenarios.dto.EntregasCuatroHoras;
 import com.pucp.paqrap.modulos.escenarios.entity.ScenarioStatus;
 import com.pucp.paqrap.modulos.escenarios.entity.ScenarioType;
 import com.pucp.paqrap.modulos.escenarios.persistence.ScenarioExecutionEntity;
@@ -43,6 +44,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Ejecuta los escenarios: mantiene el reloj simulado de cada ejecución activa, pide un plan al
@@ -102,8 +104,6 @@ public class MotorEscenarios {
         /** Bloqueos cuyo inicio fue detectado en un intervalo ya procesado. */
         private final Set<Long> bloqueosProcesados = new HashSet<>();
         private final Set<Long> bloqueosTerminadosProcesados = new HashSet<>();
-        /** Averías de esta ejecución detectadas en un intervalo ya procesado. */
-        private final Set<Long> averiasProcesadas = new HashSet<>();
         /** Finalizaciones de avería ya procesadas, para no replanificar dos veces por el mismo evento. */
         private final Set<Long> averiasTerminadasProcesadas = new HashSet<>();
         /** Un candidato se calcula fuera del monitor; la generación cambia ante pausa, detención o nuevos eventos. */
@@ -288,6 +288,24 @@ public class MotorEscenarios {
         return Optional.ofNullable(activos.get(ejecucionId)).map(activo -> activo.reloj.ahora());
     }
 
+    /** Obtiene reloj, entregas y plan de la misma ejecución entre dos ticks, también durante una pausa. */
+    public EntregasCuatroHoras entregasCuatroHoras(long id, Supplier<Instant> finOInicio) {
+        EntregasCuatroHoras captura = capturarEntregas(id, finOInicio);
+        return ejecutorPlan.completarPrevisiones(id, captura);
+    }
+
+    private synchronized EntregasCuatroHoras capturarEntregas(long id, Supplier<Instant> finOInicio) {
+        EscenarioActivo activo = activos.get(id);
+        if (activo == null) {
+            return ejecutorPlan.capturarEntregas(id, finOInicio.get(), null);
+        }
+        Instant ahora = activo.reloj.ahora();
+        Instant limite = ahora.plus(EntregasCuatroHoras.VENTANA);
+        Instant hasta = activo.tipo.duracionSimulada().map(activo.reloj.inicioSimulado()::plus)
+                .filter(fin -> fin.isBefore(limite)).orElse(limite);
+        return ejecutorPlan.capturarEntregas(id, ahora, hasta);
+    }
+
     /** Instante simulado hasta el que ya se procesaron eventos y se ejecutó el plan de una ejecución activa. */
     public synchronized Optional<Instant> ejecutadoHasta(long ejecucionId) {
         return Optional.ofNullable(activos.get(ejecucionId)).map(activo -> activo.procesadoHasta);
@@ -335,7 +353,6 @@ public class MotorEscenarios {
                     activo.bloqueosTerminadosPendientes.add(resumen.bloqueosTerminados().get(indice));
                 }
             }
-            activo.averiasProcesadas.addAll(resumen.averiasIds());
             for (int indice = 0; indice < resumen.averiasTerminadas().size(); indice++) {
                 if (activo.averiasTerminadasProcesadas.add(resumen.averiasTerminadasIds().get(indice))) {
                     activo.averiasTerminadasPendientes.add(resumen.averiasTerminadas().get(indice));
@@ -489,7 +506,7 @@ public class MotorEscenarios {
                 .orElseThrow(() -> new IllegalStateException("Faltan métricas de planificación para " + ejecucionId));
         resultadoService.persistir(ejecucionId, activo.pedidosProcesados.size(), metricas,
                 planificacion.totalComputationMs(), planificacion.replanningCount(),
-                activo.averiasProcesadas.size(), activo.bloqueosProcesados.size());
+                eventos.contarAveriasRegistradas(ejecucionId), activo.bloqueosProcesados.size());
     }
 
     private PlanificadorPort planificador() {

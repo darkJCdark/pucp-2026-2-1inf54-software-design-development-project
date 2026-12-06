@@ -64,6 +64,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -165,6 +166,37 @@ class ReplanificacionFlujoApiTest {
         long id = ((Number) JsonPath.read(respuesta, "$.id")).longValue();
         mvc.perform(post("/api/escenarios/" + id + "/iniciar")).andExpect(status().isOk());
         return id;
+    }
+
+    @Test
+    void diaADiaUsaElCalendarioDeLimaAlPlanificarYMuestraLaRecuperacion() throws Exception {
+        ZoneId lima = ZoneId.of("America/Lima");
+        var dia = reloj.instant().atZone(lima).toLocalDate();
+        Instant manana = dia.plusDays(1).atStartOfDay(lima).toInstant();
+        mvc.perform(post("/api/flota/mantenimientos").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"vehiculoId\":\"TA01\",\"fecha\":\"" + dia + "\"}"))
+                .andExpect(status().isCreated());
+        try {
+            pedido("P-MANT", 30, 14, 2, reloj.instant());
+            String creada = mvc.perform(post("/api/escenarios").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"tipo\":\"DAY_TO_DAY\"}"))
+                    .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+            long id = ((Number) JsonPath.read(creada, "$.id")).longValue();
+            mvc.perform(post("/api/escenarios/" + id + "/iniciar")).andExpect(status().isOk());
+
+            assertNotEquals("TA01", vehiculoQueEntrega(replanificacion(id), "P-MANT"));
+            mvc.perform(get("/api/monitoreo/" + id))
+                    .andExpect(jsonPath("$.vehiculos[?(@.id=='TA01')].motivoDetencion").value("MANTENIMIENTO"))
+                    .andExpect(jsonPath("$.vehiculos[?(@.id=='TA01')].detenidoHasta").value(manana.toString()));
+
+            avanzar(Duration.between(reloj.instant(), manana));
+            mvc.perform(get("/api/monitoreo/" + id))
+                    .andExpect(jsonPath("$.vehiculos[?(@.id=='TA01')].motivoDetencion").value((Object) null));
+            List<String> noDisponibles = leer(replanificacion(id), "$.vehiculosNoDisponibles");
+            assertFalse(noDisponibles.contains("TA01"));
+        } finally {
+            mvc.perform(delete("/api/flota/mantenimientos/TA01/" + dia)).andExpect(status().isNoContent());
+        }
     }
 
     private void avanzar(Duration real) {

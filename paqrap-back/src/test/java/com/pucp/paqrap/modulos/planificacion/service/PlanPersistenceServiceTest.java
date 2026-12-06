@@ -51,6 +51,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -59,6 +60,7 @@ class PlanPersistenceServiceTest {
     private static final Instant HORA = Instant.parse("2026-09-09T12:00:00Z");
 
     @Autowired private PlanPersistenceService servicio;
+    @Autowired private ReportePlanService reportes;
     @Autowired private PlanRepository planRepository;
     @Autowired private RouteRepository routeRepository;
     @Autowired private RouteStopRepository routeStopRepository;
@@ -149,6 +151,31 @@ class PlanPersistenceServiceTest {
                 .getFirst().getOperationalRouteId());
         assertEquals("SA-TA01", routeRepository.findByPlanPlanIdOrderByRouteIdAsc(replanificacion.getPlanId())
                 .getFirst().getOperationalRouteId());
+    }
+
+    @Test
+    void reporteSeleccionaElUltimoPlanConfirmadoDeCadaEjecucionConSusParadas() {
+        persistir(MotivoReplanificacion.INICIO, ruta("R-ANTERIOR", pedido));
+        var ultimo = persistir(MotivoReplanificacion.PERIODICO, ruta("R-FINAL", pedido));
+        var otra = ejecucionRepository.save(new ScenarioExecutionEntity(ScenarioType.DAY_TO_DAY, HORA));
+        var otroPlan = planRepository.save(new PlanEntity(otra, "INITIAL", true, BigDecimal.ZERO, BigDecimal.ZERO));
+
+        var reporte = reportes.ultimoConfirmado(ejecucionId);
+        assertEquals(ultimo.getPlanId().longValue(), reporte.planId());
+        assertEquals(1, reporte.rutas().size());
+        var ruta = reporte.rutas().getFirst();
+        assertEquals("R-FINAL", ruta.id());
+        assertEquals("TA01", ruta.vehiculoId());
+        assertEquals(HORA, ruta.salida());
+        assertEquals(List.of(1, 2), ruta.paradas().stream().map(p -> p.orden()).toList());
+        assertEquals(pedido.id(), ruta.paradas().getFirst().pedidoId());
+        assertEquals(3, ruta.paradas().getFirst().paquetes());
+        assertEquals(HORA.plusSeconds(60), ruta.paradas().getFirst().llegada());
+        assertEquals("CENTRAL", ruta.paradas().getLast().almacenId());
+        assertEquals(otroPlan.getPlanId().longValue(), reportes.ultimoConfirmado(otra.getExecutionId()).planId());
+        assertTrue(reportes.ultimoConfirmado(otra.getExecutionId()).rutas().isEmpty());
+        assertThrows(com.pucp.paqrap.comun.error.RecursoNoEncontradoException.class,
+                () -> reportes.ultimoConfirmado(-1));
     }
 
     @Test

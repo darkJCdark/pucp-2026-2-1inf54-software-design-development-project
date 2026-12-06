@@ -11,6 +11,8 @@ import java.util.List;
 
 public interface BreakdownEventRepository extends JpaRepository<BreakdownEventEntity, Long> {
 
+    int countByExecutionId(long executionId);
+
     @Query("""
             select b from BreakdownEventEntity b
             where (:vehiculoId is null or b.vehicleId = :vehiculoId)

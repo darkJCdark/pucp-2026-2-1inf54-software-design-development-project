@@ -11,13 +11,13 @@ import {
   Arrow,
   Circle,
   Group,
+  Path,
   Text,
 } from "react-konva";
 
-import type {
-  TipoVehiculoResponseDto,
-} from "@/api/flota.dto";
-import { nivelSemaforo } from "@/features/configuracion/semaforo";
+import { nivelSemaforoCarga } from "./filtroCargaMapa";
+import { SIMBOLOS_FLOTA_MAPA } from "./simbolosFlotaMapa";
+
 
 import {
   claveGrupoVehiculo,
@@ -72,8 +72,7 @@ interface CapaVehiculosProps {
   vehiculosVisuales:
     VehiculoVisual[];
 
-  tiposFlota:
-    TipoVehiculoResponseDto[];
+  capacidadPorTipo: ReadonlyMap<TipoVehiculo, number>;
 
   vehiculoSeleccionadoId:
     string | null;
@@ -90,8 +89,7 @@ interface CapaVehiculosProps {
   mostrarBicicletas:
     boolean;
 
-  filtroCarga:
-    NivelSemaforo;
+
 
   verdeHasta:
     number;
@@ -127,13 +125,13 @@ interface CapaVehiculosProps {
 
 function CapaVehiculosBase({
   vehiculosVisuales,
-  tiposFlota,
+  capacidadPorTipo,
   vehiculoSeleccionadoId,
   nivelDetalle,
   mostrarAutos,
   mostrarMotos,
   mostrarBicicletas,
-  filtroCarga,
+
   verdeHasta,
   ambarHasta,
   coloresVehiculo,
@@ -143,25 +141,6 @@ function CapaVehiculosBase({
   onTooltip,
   onLeave,
 }: CapaVehiculosProps) {
-  const capacidadPorTipo =
-    useMemo(
-      () =>
-        new Map<
-          TipoVehiculo,
-          number
-        >(
-          tiposFlota.map(
-            (tipo) => [
-              adaptarTipoVehiculo(
-                tipo.tipo,
-              ),
-              tipo.capacidadPaquetes,
-            ],
-          ),
-        ),
-      [tiposFlota],
-    );
-
   const gruposVehiculos =
     useMemo(() => {
       const grupos =
@@ -214,42 +193,8 @@ function CapaVehiculosBase({
     <>
       {gruposVehiculos.map(
         (grupo) => {
-          const visibles =
-            grupo.filter(
-              (item) => {
-                if (
-                  !tipoVehiculoVisible(
-                    item.vehiculo.tipo,
-                    mostrarAutos,
-                    mostrarMotos,
-                    mostrarBicicletas,
-                  )
-                ) {
-                  return false;
-                }
-
-                const capacidad =
-                  capacidadPorTipo.get(
-                    item.vehiculo.tipo,
-                  ) ?? 0;
-
-                const nivel =
-                  nivelSemaforoCarga(
-                    item.vehiculo
-                      .cargaActual,
-                    capacidad,
-                    verdeHasta,
-                    ambarHasta,
-                  );
-
-                return (
-                  filtroCarga ===
-                    "TODOS" ||
-                  filtroCarga ===
-                    nivel
-                );
-              },
-            );
+          const visibles = grupo.filter(({ vehiculo }) =>
+            tipoVehiculoVisible(vehiculo.tipo, mostrarAutos, mostrarMotos, mostrarBicicletas));
 
           if (
             visibles.length ===
@@ -558,6 +503,7 @@ function VehiculoMarkerBase({
   onLeave,
 }: VehiculoMarkerProps) {
   const color = colorSemaforo(nivelCarga);
+  const simbolo = SIMBOLOS_FLOTA_MAPA[vehiculo.tipo];
 
   const porcentajeCarga =
     capacidad > 0
@@ -573,15 +519,6 @@ function VehiculoMarkerBase({
           ),
         )
       : 0;
-
-  const letra =
-    vehiculo.tipo ===
-    "AUTO"
-      ? "A"
-      : vehiculo.tipo ===
-          "MOTO"
-        ? "M"
-        : "B";
 
   /*
    * LOD.
@@ -676,7 +613,7 @@ function VehiculoMarkerBase({
     >
       {seleccionado && (
         <Circle
-          radius={15}
+          radius={17}
           stroke={color}
           strokeWidth={2}
           opacity={0.35}
@@ -695,7 +632,7 @@ function VehiculoMarkerBase({
             points={[
               0,
               0,
-              17,
+              20,
               0,
             ]}
             rotation={
@@ -719,7 +656,7 @@ function VehiculoMarkerBase({
         )}
 
       <Circle
-        radius={10}
+        radius={12}
         fill="#ffffff"
         stroke={color}
         strokeWidth={
@@ -748,32 +685,24 @@ function VehiculoMarkerBase({
         }
       />
 
-      {/*
-       * La letra de tipo se conserva siempre
-       * porque cuesta poco y permite distinguir
-       * AUTO/MOTO/BICI.
-       */}
-      <Text
-        x={-7}
-        y={-6}
-        width={14}
-        align="center"
-        text={letra}
-        fontSize={11}
-        fontStyle="bold"
-        fill={
-          colorTipo
-        }
-        listening={false}
-        perfectDrawEnabled={
-          false
-        }
-      />
+      <Group offsetX={12} offsetY={12} scaleX={0.85}
+        scaleY={direccionGrados != null && Math.abs(direccionGrados) > 90 ? -0.85 : 0.85}
+        rotation={direccionGrados ?? 0} listening={false}>
+        {simbolo.carroceria && <Path data={simbolo.carroceria} fill={simbolo.tinta} perfectDrawEnabled={false} />}
+        <Path
+          data={simbolo.trazo}
+          stroke={simbolo.tinta}
+          strokeWidth={vehiculo.tipo === "MOTO" ? 2.35 : 1.95}
+          lineCap="round"
+          lineJoin="round"
+          perfectDrawEnabled={false}
+        />
+      </Group>
 
       {mostrarId && (
         <Text
           x={-28}
-          y={13}
+          y={15}
           width={56}
           align="center"
           text={
@@ -792,7 +721,7 @@ function VehiculoMarkerBase({
       {mostrarCarga && (
         <Text
           x={-30}
-          y={23}
+          y={25}
           width={60}
           align="center"
           text={`${vehiculo.cargaActual}/${capacidad || "—"}`}
@@ -1103,22 +1032,6 @@ const GrupoVehiculosMarker =
     GrupoVehiculosMarkerBase,
   );
 
-function adaptarTipoVehiculo(
-  tipo:
-    TipoVehiculoResponseDto["tipo"],
-): TipoVehiculo {
-  switch (tipo) {
-    case "CAR":
-      return "AUTO";
-
-    case "MOTORCYCLE":
-      return "MOTO";
-
-    case "BICYCLE":
-      return "BICICLETA";
-  }
-}
-
 function tipoVehiculoVisible(
   tipo:
     TipoVehiculo,
@@ -1142,27 +1055,6 @@ function tipoVehiculoVisible(
     case "BICICLETA":
       return mostrarBicicletas;
   }
-}
-
-function nivelSemaforoCarga(
-  carga: number,
-  capacidad: number,
-  verdeHasta: number,
-  ambarHasta: number,
-): Exclude<
-  NivelSemaforo,
-  "TODOS"
-> {
-  const porcentaje =
-    capacidad > 0
-      ? (
-          carga /
-          capacidad
-        ) *
-        100
-      : 0;
-
-  return nivelSemaforo(porcentaje, verdeHasta, ambarHasta);
 }
 
 function colorSemaforo(

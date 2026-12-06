@@ -1,5 +1,12 @@
 package com.pucp.paqrap.modulos.redvial.controller;
 
+import com.pucp.paqrap.modulos.redvial.service.AlcanceBloqueos;
+import com.pucp.paqrap.modulos.redvial.service.BloqueoService;
+import java.time.Instant;
+import java.time.YearMonth;
+import java.util.List;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -33,6 +40,28 @@ class BloqueoApiTest {
 
     @Autowired
     private MockMvc mvc;
+    @Autowired private BloqueoService bloqueos;
+    @Autowired private AlcanceBloqueos alcance;
+
+    @Test
+    void respetaInicioInclusivoFinExclusivoYCambiosDeNodosEnElMesRecargado() throws Exception {
+        alcance.registrar(9501L, List.of(YearMonth.of(2026, 1)));
+        alcance.registrar(9502L, List.of());
+        mvc.perform(multipart("/api/red-vial/bloqueos/carga").file(archivo("bloqueo.2601.txt", CONTENIDO)))
+                .andExpect(status().isCreated());
+        String editado = "01d02h22m-01d02h32m:10,10,10,16";
+        mvc.perform(multipart("/api/red-vial/bloqueos/carga").file(archivo("bloqueo.2601.txt", editado)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.reemplazados").value(2));
+        String inicio = "2026-01-01T07:22:00Z";
+        mvc.perform(get("/api/red-vial/bloqueos").param("vigenteEn", inicio))
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].nodos[1].y").value(16));
+        assertEquals(1, bloqueos.vigentesPara(9501L, Instant.parse(inicio)).size());
+        assertTrue(bloqueos.vigentesPara(9502L, Instant.parse(inicio)).isEmpty());
+        mvc.perform(get("/api/red-vial/bloqueos").param("vigenteEn", "2026-01-01T07:32:00Z"))
+                .andExpect(jsonPath("$", hasSize(0)));
+    }
 
     private MockMultipartFile archivo(String nombre, String contenido) {
         return new MockMultipartFile("archivo", nombre, "text/plain", contenido.getBytes(StandardCharsets.UTF_8));

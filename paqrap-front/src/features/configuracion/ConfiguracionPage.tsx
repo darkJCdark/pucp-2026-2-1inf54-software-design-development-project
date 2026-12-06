@@ -50,6 +50,7 @@ import {
   periodoLegible,
   periodosBloqueosDiaADia,
   periodosRequeridos,
+  periodosAdmitidos,
 } from "./periodos";
 
 export default function ConfiguracionPage() {
@@ -61,6 +62,8 @@ export default function ConfiguracionPage() {
     actualizarConfiguracion,
     archivosPedidos,
     archivosBloqueos,
+    setArchivosPedidos,
+    setArchivosBloqueos,
   } = useConfiguracion();
 
   const { activas, operacion, simulacion, cargando: verificandoActivo, error: errorActividad, actualizar: actualizarActivas } = useEjecucionesActivas();
@@ -242,9 +245,10 @@ export default function ConfiguracionPage() {
     if (new Set(periodosArchivosPedidos).size !== periodosArchivosPedidos.length) {
       return "No puedes seleccionar dos archivos de pedidos del mismo mes.";
     }
+    const mesesPermitidos = periodosAdmitidos(configuracion.escenario, configuracion.inicioSimulado);
     for (let i = 0; i < archivosPedidos.length; i++) {
-      if (!mesesRequeridos.includes(periodosArchivosPedidos[i]!)) {
-        return `El archivo ${archivosPedidos[i].name} no corresponde a los meses requeridos por el escenario.`;
+      if (!mesesPermitidos.includes(periodosArchivosPedidos[i]!)) {
+        return `El archivo ${archivosPedidos[i].name} queda fuera de los meses de esta simulación (${mesesPermitidos.map(periodoLegible).join(", ")}). Revisa los archivos o la fecha de inicio.`;
       }
     }
 
@@ -258,8 +262,8 @@ export default function ConfiguracionPage() {
       return "No puedes seleccionar dos archivos de bloqueos del mismo mes.";
     }
     for (let i = 0; i < archivosBloqueos.length; i++) {
-      if (!mesesRequeridos.includes(periodosBloqueos[i]!)) {
-        return `El archivo ${archivosBloqueos[i].name} no corresponde a los meses requeridos por el escenario.`;
+      if (!mesesPermitidos.includes(periodosBloqueos[i]!)) {
+        return `El archivo ${archivosBloqueos[i].name} queda fuera de los meses de esta simulación (${mesesPermitidos.map(periodoLegible).join(", ")}). Revisa los archivos o la fecha de inicio.`;
       }
     }
 
@@ -471,6 +475,14 @@ export default function ConfiguracionPage() {
     setMostrarConfirmacion(
       false,
     );
+
+    // Una nueva ejecución debe seleccionar sus propios meses y bloqueos.
+    // Si una carga o el inicio fallan, el borrador queda intacto para reintentar.
+    setArchivosBloqueos([]);
+    if (!esOperacion) {
+      setArchivosPedidos([]);
+      actualizarConfiguracion({ inicioSimulado: "" });
+    }
 
     // La ejecución ya inició: una falla de refresco no debe presentarse como una falla de inicio.
     void actualizarActivas().catch(() => undefined);

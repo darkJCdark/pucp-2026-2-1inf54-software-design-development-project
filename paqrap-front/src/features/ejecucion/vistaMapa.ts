@@ -53,8 +53,8 @@ export function limitarEscala(
  *
  * El panel izquierdo (botón "Panel") está plegado por defecto y, al abrirse,
  * se dibuja encima del mapa sin moverlo. Solo cuenta como margen cuando
- * está abierto (o se va a abrir al seleccionar algo en el mapa):
- * left-5 + w-[min(430px,32vw)] min-w-[300px].
+ * está abierto. Su ancho es el menor entre 430 px y el ancho del mapa menos
+ * 24 px. Está a 12 px del borde del canvas.
  * Detalle derecho: right-5 + w-[min(370px,30vw)] min-w-[260px].
  */
 export const MARGEN_IZQUIERDO_LIBRE = 12;
@@ -63,20 +63,17 @@ export function margenesPaneles(
   anchoVentana: number,
   hayDetalleAbierto: boolean,
   hayPanelIzquierdoAbierto: boolean,
+  anchoMapa = anchoVentana,
 ): Margenes {
-  const separacion = 20 + 10;
+  const espacioEnfoque = 10;
 
   return {
     izquierda: hayPanelIzquierdoAbierto
-      ? separacion +
-        Math.max(
-          300,
-          Math.min(430, anchoVentana * 0.32),
-        )
+      ? 12 + Math.min(430, Math.max(0, anchoMapa - 24)) + espacioEnfoque
       : MARGEN_IZQUIERDO_LIBRE,
 
     derecha: hayDetalleAbierto
-      ? separacion +
+      ? 20 + espacioEnfoque +
         Math.max(
           260,
           Math.min(370, anchoVentana * 0.3),

@@ -70,3 +70,24 @@ export interface PaginaEscenariosResponseDto {
   totalElementos: number;
   totalPaginas: number;
 }
+
+export interface LoteEntregaDto {
+  pedidoId: string;
+  rutaId: string;
+  vehiculoId: string;
+  parada: number;
+  instante: string;
+  paquetes: number;
+  acumuladoPrevio: number;
+  completa: boolean;
+  totalPedido: number;
+  planificadoEn: string;
+  planId: number | null;
+}
+
+export interface EntregasCuatroHorasDto {
+  instante: string;
+  detalleDisponible: boolean;
+  entregadas: LoteEntregaDto[];
+  previstas: LoteEntregaDto[];
+}

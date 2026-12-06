@@ -6,6 +6,7 @@ import com.pucp.paqrap.config.EscenariosProperties;
 import com.pucp.paqrap.modulos.escenarios.dto.CrearEscenarioRequest;
 import com.pucp.paqrap.modulos.escenarios.dto.ConfiguracionSaRequest;
 import com.pucp.paqrap.modulos.escenarios.dto.EscenarioResponse;
+import com.pucp.paqrap.modulos.escenarios.dto.EntregasCuatroHoras;
 import com.pucp.paqrap.modulos.escenarios.entity.ScenarioType;
 import com.pucp.paqrap.modulos.escenarios.persistence.ScenarioExecutionEntity;
 import com.pucp.paqrap.modulos.escenarios.repository.ScenarioExecutionRepository;
@@ -93,6 +94,16 @@ public class EscenarioService {
     public EscenarioResponse obtener(long id) {
         return respuesta(ejecucionRepository.findById(id)
                 .orElseThrow(() -> new RecursoNoEncontradoException("Ejecución", id)));
+    }
+
+    public EntregasCuatroHoras entregasCuatroHoras(long id) {
+        return motor.entregasCuatroHoras(id, () -> {
+            // Una ejecución activa usa solo su reloj en memoria. Al cerrarse se toma el fin guardado.
+            ScenarioExecutionEntity ejecucion = ejecucionRepository.findById(id)
+                    .orElseThrow(() -> new RecursoNoEncontradoException("Ejecución", id));
+            Instant fin = ejecucion.getSimulationFinishedAt();
+            return fin != null ? fin : ejecucion.getSimulationStartedAt();
+        });
     }
 
     public EscenarioResponse iniciar(long id) {

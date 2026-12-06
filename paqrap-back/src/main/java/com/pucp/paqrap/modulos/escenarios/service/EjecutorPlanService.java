@@ -9,7 +9,9 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -19,6 +21,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.pucp.paqrap.comun.error.ReglaNegocioException;
+import com.pucp.paqrap.modulos.escenarios.dto.EntregasCuatroHoras;
+import com.pucp.paqrap.modulos.escenarios.dto.EntregasCuatroHoras.Lote;
 import com.pucp.paqrap.modulos.almacenes.persistence.WarehouseEntity;
 import com.pucp.paqrap.modulos.almacenes.persistence.WarehouseKind;
 import com.pucp.paqrap.modulos.almacenes.repository.WarehouseRepository;
@@ -125,6 +129,7 @@ public class EjecutorPlanService {
     @Transactional
     public void avanzar(long ejecucionId, Instant desde, Instant hasta) {
         EstadoEjecucion estado = estados.computeIfAbsent(ejecucionId, id -> new EstadoEjecucion());
+        estado.entregasRecientes.headMap(hasta.minus(EntregasCuatroHoras.VENTANA), true).clear();
         List<BreakdownEvent> averias = averiaRepository
                 .buscar(null, null, ejecucionId, null, hasta.plusNanos(1)).stream()
                 .map(BreakdownEventEntity::toDomain)
@@ -141,6 +146,21 @@ public class EjecutorPlanService {
             // replanificación conservó siguen ejecutándose con su versión del plan nuevo.
             liberarVehiculosSinRuta(ejecucionId, estado, plan);
             Map<String, RutaEnCurso> continuadas = continuadas(estado, plan);
+            for (var anterior : estado.rutas.entrySet()) {
+                String id = anterior.getKey();
+                KilometrajeUnidad km = estado.kilometrajes.getOrDefault(id, KilometrajeUnidad.inicial());
+                if (continuadas.containsKey(id)) {
+                    estado.kilometrajes.put(id, km.continuar(continuadas.get(id).ruta, plan.planificadoEn()));
+                    continue;
+                }
+                RutaEnCurso retirada = anterior.getValue();
+                Instant corte = retirada.interrumpidaEn == null || retirada.interrumpidaEn.isAfter(plan.planificadoEn())
+                        ? plan.planificadoEn() : retirada.interrumpidaEn;
+                estado.kilometrajes.put(id, km.detener(corte));
+                OrigenTrayecto anteriorAlCorte = OrigenTrayecto.alCortar(retirada.ruta,
+                        estado.origenesRuta.remove(anterior.getKey()), corte);
+                estado.origenesAlCorte.put(anterior.getKey(), anteriorAlCorte);
+            }
             estado.plan = plan;
             estado.rutas.clear();
             estado.rutas.putAll(continuadas);
@@ -268,9 +288,89 @@ public Optional<Instant> refrigerioHasta(
         return PosicionRuta.estimar(ruta, xActual, yActual, instante);
     }
 
+    public Double kmRecorridos(long ejecucionId, String vehiculoId, Instant instante) {
+        EstadoEjecucion estado = estados.get(ejecucionId);
+        if (estado == null) return null;
+        KilometrajeUnidad km = estado.kilometrajes.get(vehiculoId);
+        if (km == null) return 0.0;
+        return km.en(instante);
+    }
+
+    public OrigenTrayecto origenTrayecto(long ejecucionId, String vehiculoId) {
+        EstadoEjecucion estado = estados.get(ejecucionId);
+        return estado == null ? null : estado.origenesRuta.get(vehiculoId);
+    }
+
     /** Se conservan al terminar la ejecución, hasta que el backend se reinicie. */
     public Optional<Metricas> metricas(long ejecucionId) {
         return Optional.ofNullable(estados.get(ejecucionId)).map(EstadoEjecucion::metricas);
+    }
+
+    /** Lectura bajo el monitor del motor, que también protege el avance. No realiza consultas SQL. */
+    EntregasCuatroHoras capturarEntregas(long id, Instant ahora, Instant hastaPrevistas) {
+        EstadoEjecucion estado = estados.get(id);
+        if (estado == null) {
+            return new EntregasCuatroHoras(ahora, false, List.of(), List.of());
+        }
+        List<Lote> entregadas = estado.entregasRecientes.subMap(
+                ahora.minus(EntregasCuatroHoras.VENTANA), false, ahora, true)
+                .values().stream().flatMap(List::stream).toList();
+        List<Lote> previstas = new ArrayList<>();
+        if (hastaPrevistas != null) {
+            planVigente.ultimoPlan(id).ifPresent(plan -> {
+                for (RutaResponse ruta : plan.rutas()) {
+                    if (ruta.salida() == null || ruta.llegadaFinal() == null) continue;
+                    RutaEnCurso curso = estado.rutas.get(ruta.vehiculoId());
+                    boolean misma = curso != null && curso.ruta.id().equals(ruta.id())
+                            && ruta.salida().equals(curso.ruta.salida());
+                    if (misma && curso.interrumpida) continue;
+                    int primera = misma ? curso.alcanzadas : 0;
+                    for (int i = primera; i < ruta.paradas().size(); i++) {
+                        ParadaResponse parada = ruta.paradas().get(i);
+                        Instant llegada = parada.llegada();
+                        if (llegada == null || llegada.isAfter(hastaPrevistas)) break;
+                        if (llegada.isAfter(ahora) && ParadaResponse.ENTREGA.equals(parada.tipo())
+                                && parada.pedidoId() != null && parada.paquetes() > 0) {
+                            previstas.add(new Lote(parada.pedidoId(), ruta.id(), ruta.vehiculoId(), parada.orden(),
+                                    llegada, parada.paquetes(), estado.paquetesPorPedido.getOrDefault(parada.pedidoId(), 0),
+                                    false, plan.planificadoEn(), ruta.planPersistedId(), 0));
+                        }
+                    }
+                }
+            });
+        }
+        previstas.sort(Comparator.comparing(Lote::instante).thenComparing(Lote::vehiculoId)
+                .thenComparingInt(Lote::parada));
+        return new EntregasCuatroHoras(ahora, true, entregadas, previstas);
+    }
+
+    /** Se ejecuta fuera del candado del motor. La cantidad original de un pedido es inmutable. */
+    EntregasCuatroHoras completarPrevisiones(long id, EntregasCuatroHoras captura) {
+        if (captura.previstas().isEmpty()) return captura;
+        Set<String> ids = new java.util.HashSet<>();
+        captura.previstas().forEach(lote -> ids.add(lote.pedidoId()));
+        Map<String, Integer> cantidades = new HashMap<>();
+        if (estadoOperativo != null && estadoOperativo.aislada(id)) {
+            // pedido() en una ejecución aislada lee su catálogo virtual, incluso con otro Día a Día activo.
+            ids.forEach(key -> estadoOperativo.pedido(id, key).ifPresent(p -> cantidades.put(key, p.getPackages())));
+        } else {
+            // Una sola consulta por conjunto; únicamente si el usuario abrió el filtro de entregas.
+            pedidoRepository.findAllById(ids).forEach(p -> cantidades.put(p.getOrderId(), p.getPackages()));
+        }
+        List<Lote> previstas = new ArrayList<>();
+        Map<String, Integer> proyectados = new HashMap<>();
+        for (Lote lote : captura.previstas()) {
+            Integer total = cantidades.get(lote.pedidoId());
+            if (total == null) continue;
+            int previos = proyectados.getOrDefault(lote.pedidoId(), lote.acumuladoPrevio());
+            int paquetes = Math.min(lote.paquetes(), total - previos);
+            if (paquetes <= 0) continue;
+            int acumulado = previos + paquetes;
+            proyectados.put(lote.pedidoId(), acumulado);
+            previstas.add(new Lote(lote.pedidoId(), lote.rutaId(), lote.vehiculoId(), lote.parada(), lote.instante(),
+                    paquetes, previos, acumulado == total, lote.planificadoEn(), lote.planId(), total));
+        }
+        return new EntregasCuatroHoras(captura.instante(), captura.detalleDisponible(), captura.entregadas(), previstas);
     }
 
     /** Los vehículos que iban en ruta y no aparecen en el plan nuevo quedan disponibles donde están. */
@@ -384,7 +484,7 @@ public Optional<Instant> refrigerioHasta(
             return; // la ruta no llegó a salir, es de otro plan o la interrumpió una avería
         }
         if (evento.tipo() == TipoEvento.AVERIA) {
-            interrumpir(ejecucionId, enCurso, evento.averia());
+            interrumpir(ejecucionId, estado, enCurso, evento.averia());
             return;
         }
         switch (evento.tipo()) {
@@ -413,6 +513,17 @@ public Optional<Instant> refrigerioHasta(
         }
 
         RutaEnCurso enCurso = new RutaEnCurso(ruta, vehiculo.getCurrentX(), vehiculo.getCurrentY());
+        // Mantener el último origen físico para las consultas de la flota. No interviene en la planificación.
+        if (estado.almacenes == null) {
+            estado.almacenes = new HashMap<>();
+            almacenRepository.findAll().forEach(a ->
+                    estado.almacenes.put(new Location(a.getX(), a.getY()), a.getWarehouseId()));
+        }
+        OrigenTrayecto origen = OrigenTrayecto.alSalir(ruta, new Location(enCurso.x, enCurso.y), estado.almacenes,
+                estado.origenesAlCorte.get(ruta.vehiculoId()));
+        if (origen != null) estado.origenesRuta.put(ruta.vehiculoId(), origen);
+        estado.kilometrajes.compute(ruta.vehiculoId(), (id, km) ->
+                (km == null ? KilometrajeUnidad.inicial() : km).continuar(ruta, ruta.salida()));
         estado.rutas.put(ruta.vehiculoId(), enCurso);
         vehiculo.setOperationalStatus(VehicleOperationalStatus.IN_ROUTE);
         vehiculo.moverA(vehiculo.getCurrentX(), vehiculo.getCurrentY(), cargaPlanificada);
@@ -465,20 +576,27 @@ public Optional<Instant> refrigerioHasta(
             vehiculo.moverA(parada.x(), parada.y(), carga);
         });
         if (ParadaResponse.ENTREGA.equals(parada.tipo())) {
-            entregar(ejecucionId, estado, parada, ruta.vehiculoId(), instante);
+            entregar(ejecucionId, estado, parada, ruta, instante);
         }
     }
     /** Suma la entrega (puede ser parcial); el pedido queda DELIVERED al completar todos sus paquetes. */
-    private void entregar(long ejecucionId, EstadoEjecucion estado, ParadaResponse parada, String vehiculoId, Instant llegada) {
+    private void entregar(long ejecucionId, EstadoEjecucion estado, ParadaResponse parada, RutaResponse ruta, Instant llegada) {
         OrderEntity pedido = pedido(ejecucionId, parada.pedidoId()).orElse(null);
         if (pedido == null || pedido.getStatus() == OrderStatus.DELIVERED) {
             return;
         }
         int entregados = estado.paquetesPorPedido.merge(pedido.getOrderId(), parada.paquetes(), Integer::sum);
         estado.paquetesEntregados += parada.paquetes();
+        int previos = entregados - parada.paquetes();
+        int confirmados = Math.min(parada.paquetes(), pedido.getPackages() - previos);
+        if (confirmados > 0) {
+            Lote lote = new Lote(pedido.getOrderId(), ruta.id(), ruta.vehiculoId(), parada.orden(), llegada,
+                    confirmados, previos, entregados >= pedido.getPackages(), estado.plan.planificadoEn(), ruta.planPersistedId(), pedido.getPackages());
+            estado.entregasRecientes.computeIfAbsent(llegada, hora -> new ArrayList<>()).add(lote);
+        }
         if (entregados >= pedido.getPackages()) {
             pedido.entregar(llegada);
-            guardarHistorial(ejecucionId, pedido, OrderStatus.DELIVERED, llegada, vehiculoId);
+            guardarHistorial(ejecucionId, pedido, OrderStatus.DELIVERED, llegada, ruta.vehiculoId());
             estado.pedidosEntregados++;
             if (pedido.entregadoATiempo()) {
                 estado.entregadosATiempo++;
@@ -520,8 +638,10 @@ public Optional<Instant> refrigerioHasta(
     // ------------------------------------------------------------------ averías
 
     /** El vehículo queda en el lugar de la avería. Sus pedidos sin entregar vuelven a REGISTERED para replanificarse. */
-    private void interrumpir(long ejecucionId, RutaEnCurso enCurso, BreakdownEvent averia) {
+    private void interrumpir(long ejecucionId, EstadoEjecucion estado, RutaEnCurso enCurso, BreakdownEvent averia) {
         enCurso.interrumpida = true;
+        enCurso.interrumpidaEn = averia.occurredAt();
+        estado.kilometrajes.computeIfPresent(enCurso.ruta.vehiculoId(), (id, km) -> km.detener(averia.occurredAt()));
         RutaResponse ruta = enCurso.ruta;
         vehiculo(ejecucionId, ruta.vehiculoId()).ifPresent(vehiculo -> {
             vehiculo.moverA(averia.location().x(), averia.location().y(), vehiculo.getCurrentLoad());
@@ -600,11 +720,16 @@ public Optional<Instant> refrigerioHasta(
     private static final class EstadoEjecucion {
         /** Lo escribe el motor en su hilo y lo lee el registro de averías: volatile para ver el último. */
         private volatile PlanResponse plan;
+        private Map<Location, String> almacenes;
+        private final Map<String, KilometrajeUnidad> kilometrajes = new ConcurrentHashMap<>();
+        private final Map<String, OrigenTrayecto> origenesAlCorte = new HashMap<>();
+        private final Map<String, OrigenTrayecto> origenesRuta = new ConcurrentHashMap<>();
         private final Map<String, RutaEnCurso> rutas = new HashMap<>();
         /** Rutas del plan vigente que ya venían en curso del plan anterior (por identidad). */
         private final Set<RutaResponse> continuadas =
                 Collections.newSetFromMap(new IdentityHashMap<>());
         private final Map<String, Integer> paquetesPorPedido = new HashMap<>();
+        private final NavigableMap<Instant, List<Lote>> entregasRecientes = new TreeMap<>();
         private int pedidosEntregados;
         private int entregadosATiempo;
         private int paquetesEntregados;
@@ -629,6 +754,7 @@ public Optional<Instant> refrigerioHasta(
         private int x;
         private int y;
         private boolean interrumpida;
+        private Instant interrumpidaEn;
         /** Paradas ya alcanzadas: la ruta avanza por paradas, aunque la replanificación cambie sus horas. */
         private int alcanzadas;
 

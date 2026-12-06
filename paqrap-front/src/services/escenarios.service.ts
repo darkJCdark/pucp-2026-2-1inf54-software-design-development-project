@@ -1,5 +1,6 @@
 import type {
   CrearEscenarioRequestDto,
+  EntregasCuatroHorasDto,
   EscenarioResponseDto,
   PaginaEscenariosResponseDto,
 } from "@/api/escenarios.dto";
@@ -10,6 +11,10 @@ import {
 import { esEjecucionActiva } from "@/lib/ejecuciones";
 
 export const escenariosService = {
+  entregasCuatroHoras(id: number, signal: AbortSignal): Promise<EntregasCuatroHorasDto> {
+    return apiRequest(`/api/escenarios/${id}/entregas-4h`, { signal });
+  },
+
   async listarActivas(): Promise<EscenarioResponseDto[]> {
     const activas: EscenarioResponseDto[] = [];
     // Día a Día puede seguir activa detrás de muchas páginas de simulaciones.

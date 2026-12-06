@@ -39,19 +39,19 @@ describe("margenesPaneles", () => {
 
   it("usa 430 px a la izquierda con el panel abierto en pantallas anchas", () => {
     const m = margenesPaneles(1920, false, true);
-    expect(m.izquierda).toBe(30 + 430);
+    expect(m.izquierda).toBe(22 + 430);
     expect(m.derecha).toBe(0);
   });
 
-  it("usa 32vw a la izquierda y 30vw a la derecha en pantallas angostas", () => {
+  it("la barra izquierda llega a 430 px y el detalle usa 30vw en pantallas medianas", () => {
     const m = margenesPaneles(1000, true, true);
-    expect(m.izquierda).toBeCloseTo(30 + 320);
+    expect(m.izquierda).toBeCloseTo(22 + 430);
     expect(m.derecha).toBeCloseTo(30 + 300);
   });
 
-  it("respeta los anchos mínimos en pantallas pequeñas", () => {
-    const m = margenesPaneles(800, true, true);
-    expect(m.izquierda).toBe(30 + 300);
+  it("ajusta la barra al ancho real del mapa junto a la navegación en pantallas pequeñas", () => {
+    const m = margenesPaneles(800, true, true, 320);
+    expect(m.izquierda).toBe(22 + 296);
     expect(m.derecha).toBe(30 + 260);
   });
 

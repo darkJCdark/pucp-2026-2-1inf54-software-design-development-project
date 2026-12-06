@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, ChevronDown, Menu } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -26,7 +26,7 @@ interface BarraEstadoMapaProps {
   entregados: number;
   alertas: number;
   colapso: boolean;
-  /** Franja de tiempos (siempre visible). */
+  /** Franja de tiempos de la ejecución. */
   tiempos: ReactNode;
   abierto: boolean;
   onCambiarAbierto: (abierto: boolean) => void;
@@ -44,16 +44,7 @@ const COLOR_PUNTO: Record<TonoEstado, string> = {
   error: "bg-red-500",
 };
 
-/*
- * Barra superior izquierda del mapa.
- *
- * Fila 1: botón "Panel", escenario con su estado y aviso de alertas.
- * Fila 2: contadores con palabras completas y franja de tiempos.
- * Debajo: las tarjetas desplegables, encima del mapa. El mapa no se mueve.
- *
- * Las tarjetas se ocultan sin desmontarse para conservar filtros y
- * orden de las listas al plegar.
- */
+/** Un único control deja libre el mapa y conserva la selección de las listas. */
 export function BarraEstadoMapa({
   titulo,
   estadoTexto,
@@ -69,14 +60,19 @@ export function BarraEstadoMapa({
   onAbrirAlertas,
   children,
 }: BarraEstadoMapaProps) {
+  const idPanel = useId();
+  const botonPanel = useRef<HTMLButtonElement>(null);
+
   useEffect(() => {
     if (!abierto) {
       return;
     }
 
     function alPulsar(evento: KeyboardEvent) {
-      if (teclaCierraPanel(evento.key, abierto)) {
+      if (!evento.defaultPrevented && teclaCierraPanel(evento.key, abierto) &&
+          !document.querySelector('[role="dialog"], dialog[open]')) {
         onCambiarAbierto(false);
+        botonPanel.current?.focus();
       }
     }
 
@@ -88,80 +84,78 @@ export function BarraEstadoMapa({
   const resumen = resumenAlertas(alertas, colapso);
 
   return (
-    <div className="pointer-events-none absolute left-5 top-3 z-50 flex flex-col items-start gap-2">
-      <div className="pointer-events-auto flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => onCambiarAbierto(!abierto)}
-          aria-expanded={abierto}
-          title={abierto ? "Cerrar el panel" : "Abrir el panel"}
-          className={cn(
-            "flex h-10 items-center gap-2 rounded-xl border bg-[#11161d]/97 px-3.5 text-sm font-semibold text-white shadow-2xl hover:bg-slate-800",
-            abierto ? "border-orange-500" : "border-slate-700",
-          )}
-        >
-          <Menu className="size-4 text-orange-400" />
-          Panel
-          <ChevronDown
-            className={cn(
-              "size-4 text-slate-400 transition-transform duration-150",
-              abierto && "rotate-180",
-            )}
-          />
-        </button>
-
-        <div className="flex h-10 items-center gap-2 rounded-xl border border-slate-700 bg-[#11161d]/97 px-3.5 text-sm shadow-2xl">
-          <span className={cn("size-2.5 rounded-full", COLOR_PUNTO[estadoTono])} />
-          <span className="font-semibold text-white">{titulo}</span>
-          <span className="text-slate-400">— {estadoTexto}</span>
-        </div>
-
-        <button
-          type="button"
-          onClick={onAbrirAlertas}
-          title="Ver alertas"
-          className={cn(
-            "flex h-10 items-center gap-2 rounded-xl border bg-[#11161d]/97 px-3.5 text-sm font-semibold shadow-2xl hover:bg-slate-800",
-            resumen.tono === "ok" && "border-slate-700 text-green-400",
-            resumen.tono === "aviso" && "border-amber-500 text-amber-300",
-            resumen.tono === "colapso" && "border-red-500 text-red-300",
-          )}
-        >
-          {resumen.tono === "ok" ? (
-            <CheckCircle2 className="size-4" />
-          ) : (
-            <AlertTriangle className="size-4" />
-          )}
-          {resumen.texto}
-        </button>
-      </div>
-
-      <div className="pointer-events-auto flex flex-wrap items-stretch gap-2">
-        <Contador
-          valor={pendientes}
-          etiqueta="Pendientes"
-          ayuda="Pedidos pendientes de entrega"
-        />
-        <Contador
-          valor={vencidos}
-          etiqueta="Vencidos"
-          ayuda="Pedidos vencidos sin entregar"
-          alerta={vencidos > 0}
-        />
-        <Contador
-          valor={entregados}
-          etiqueta="Entregados"
-          ayuda="Pedidos ya entregados"
-        />
-        {tiempos}
-      </div>
-
-      <div
+    <div className="pointer-events-none absolute left-3 top-3 z-50 flex max-h-[calc(100%-6rem)] w-[min(430px,calc(100%-1.5rem))] flex-col items-start gap-2">
+      <button
+        ref={botonPanel}
+        type="button"
+        onClick={() => onCambiarAbierto(!abierto)}
+        aria-expanded={abierto}
+        aria-controls={idPanel}
+        title={abierto ? "Compactar todos los paneles" : `Mostrar los paneles del mapa · ${titulo} · ${estadoTexto}`}
         className={cn(
-          "pointer-events-auto max-h-[calc(100vh-10rem)] w-[min(430px,calc(100vw-2.5rem))] overflow-y-auto pr-1",
-          !abierto && "hidden",
+          "pointer-events-auto flex h-10 shrink-0 items-center gap-2 rounded-xl border bg-[#11161d] px-3.5 text-sm font-semibold text-white shadow-lg hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-orange-400",
+          abierto ? "border-orange-500" : "border-slate-600",
         )}
       >
+        <Menu aria-hidden="true" className="size-4 text-orange-400" />
+        {abierto ? "Compactar paneles" : "Paneles"}
+        {!abierto && resumen.tono !== "ok" && (
+          <span className={cn("inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs",
+            colapso ? "bg-red-950 text-red-300" : "bg-amber-950 text-amber-300")}>
+            <AlertTriangle aria-hidden="true" className="size-3.5" />{resumen.texto}
+          </span>
+        )}
+        <ChevronDown aria-hidden="true" className={cn("size-4 text-slate-400", abierto && "rotate-180")} />
+      </button>
+
+      <div id={idPanel} hidden={!abierto} className="pointer-events-auto min-h-0 w-full overflow-y-auto overscroll-contain">
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <div className="flex h-10 items-center gap-2 rounded-xl border border-slate-700 bg-[#11161d]/97 px-3.5 text-sm shadow-2xl">
+            <span className={cn("size-2.5 rounded-full", COLOR_PUNTO[estadoTono])} />
+            <span className="font-semibold text-white">{titulo}</span>
+            <span className="text-slate-400">— {estadoTexto}</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={onAbrirAlertas}
+            title="Ver alertas"
+            className={cn(
+              "flex h-10 items-center gap-2 rounded-xl border bg-[#11161d]/97 px-3.5 text-sm font-semibold shadow-2xl hover:bg-slate-800",
+              resumen.tono === "ok" && "border-slate-700 text-green-400",
+              resumen.tono === "aviso" && "border-amber-500 text-amber-300",
+              resumen.tono === "colapso" && "border-red-500 text-red-300",
+            )}
+          >
+            {resumen.tono === "ok" ? (
+              <CheckCircle2 className="size-4" />
+            ) : (
+              <AlertTriangle className="size-4" />
+            )}
+            {resumen.texto}
+          </button>
+        </div>
+
+        <div className="mb-2 flex flex-wrap items-stretch gap-2 [&_p]:whitespace-normal">
+          <Contador
+            valor={pendientes}
+            etiqueta="Pendientes"
+            ayuda="Pedidos pendientes de entrega"
+          />
+          <Contador
+            valor={vencidos}
+            etiqueta="Vencidos"
+            ayuda="Pedidos vencidos sin entregar"
+            alerta={vencidos > 0}
+          />
+          <Contador
+            valor={entregados}
+            etiqueta="Entregados"
+            ayuda="Pedidos ya entregados"
+          />
+          {tiempos}
+        </div>
+
         {children}
       </div>
     </div>

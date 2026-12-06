@@ -10,6 +10,9 @@ import {
   Search,
 } from "lucide-react";
 
+import type { ProductoDelPlan } from "./repartoPedido";
+import { EntregasCuatroHorasPanel } from "./EntregasCuatroHorasPanel";
+
 import type {
   PlanResponseDto,
 } from "@/api/planificacion.dto";
@@ -31,6 +34,7 @@ export type SeleccionLista =
   | {
       tipo: "PEDIDO";
       id: string;
+      rutaProducto?: ProductoDelPlan;
     }
   | {
       tipo: "ALMACEN";
@@ -38,6 +42,9 @@ export type SeleccionLista =
     };
 
 interface ListaPedidosEjecucionProps {
+  ejecucionId: number;
+  actualizarVentana: boolean;
+  panelVisible: boolean;
   /**
    * Los pedidos vienen directamente de
    * EjecucionPage.
@@ -61,7 +68,8 @@ interface ListaPedidosEjecucionProps {
 type Pestana =
   | "PLANIFICADOS"
   | "ENTREGADOS"
-  | "TODOS";
+  | "TODOS"
+  | "VENTANA";
 
 interface RutaAsignada {
   id: string;
@@ -99,9 +107,11 @@ const PESTANAS: {
     valor: "TODOS",
     etiqueta: "Todos",
   },
+  { valor: "VENTANA", etiqueta: "Entregas de 4 h" },
 ];
 
 export function ListaPedidosEjecucion({
+  ejecucionId, actualizarVentana, panelVisible,
   pedidos,
   plan,
   seleccionId,
@@ -139,9 +149,7 @@ export function ListaPedidosEjecucion({
       return;
     }
 
-    setPestana(
-      "TODOS",
-    );
+    setPestana(actual => actual === "VENTANA" ? actual : "TODOS");
 
     setBusqueda(
       seleccionId,
@@ -240,6 +248,7 @@ export function ListaPedidosEjecucion({
 
   const filtrados =
     useMemo(() => {
+      if (pestana === "VENTANA") return [];
       const texto =
         busqueda
           .trim()
@@ -336,13 +345,13 @@ export function ListaPedidosEjecucion({
           </h3>
         </div>
 
-        <span className="text-[11px] text-slate-500">
+        <span hidden={pestana === "VENTANA"} className="text-[11px] text-slate-500">
           {filtrados.length} de{" "}
           {pedidos.length}
         </span>
       </div>
 
-      <div className="mb-3 flex gap-1">
+      <div className="mb-3 flex flex-wrap gap-1">
         {PESTANAS.map(
           ({
             valor,
@@ -351,6 +360,7 @@ export function ListaPedidosEjecucion({
             <button
               key={valor}
               type="button"
+              aria-pressed={pestana === valor}
               onClick={() =>
                 setPestana(
                   valor,
@@ -370,6 +380,10 @@ export function ListaPedidosEjecucion({
         )}
       </div>
 
+      {pestana === "VENTANA" ? (
+        <EntregasCuatroHorasPanel key={ejecucionId} ejecucionId={ejecucionId}
+          activa={actualizarVentana} visible={panelVisible} onSeleccionar={onSeleccionar} />
+      ) : <>
       <div className="mb-3 grid grid-cols-[minmax(0,1fr)_150px] gap-2">
         <div className="relative">
           <Search className="absolute left-2 top-1/2 size-4 -translate-y-1/2 text-slate-500" />
@@ -566,6 +580,7 @@ export function ListaPedidosEjecucion({
           la búsqueda.
         </p>
       )}
+      </>}
     </Card>
   );
 }

@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 
 import type { PeriodoCargadoResponseDto } from "@/api/pedidos.dto";
+import { EditorBloqueos } from "./EditorBloqueos";
 import { Card } from "@/components/ui/card";
 import { useConfiguracion } from "@/context/ConfiguracionContext";
 import {
@@ -16,7 +17,10 @@ import {
   periodoDesdeArchivoBloqueos,
   periodoDesdeArchivoVentas,
   periodoLegible,
+  mesInicialAutomatico,
   periodosBloqueosDiaADia,
+  periodosAdmitidos,
+  seleccionarArchivosMensuales,
 } from "./periodos";
 
 /** Solo cuentan los bloqueos de los archivos seleccionados aquí, aunque la BD tenga otros de cargas anteriores. */
@@ -36,12 +40,13 @@ export function OrigenDatos({
   mesesFaltantes,
   consultandoPeriodos,
 }: OrigenDatosProps) {
-  const inputPedidosRef = useRef<HTMLInputElement>(null);
-  const inputBloqueosRef = useRef<HTMLInputElement>(null);
+  const [archivoEnEdicion, setArchivoEnEdicion] = useState<File | null>(null);
   const [errorPedidos, setErrorPedidos] = useState<string | null>(null);
   const [errorBloqueos, setErrorBloqueos] = useState<string | null>(null);
   const {
     configuracion,
+    inicioPorArchivo,
+    fijarInicioDesdeArchivo,
     actualizarConfiguracion,
     archivosPedidos,
     setArchivosPedidos,
@@ -51,74 +56,76 @@ export function OrigenDatos({
 
   const usaDatosHistoricos = configuracion.escenario !== "DIA_A_DIA";
 
-  function handlePedidos(event: ChangeEvent<HTMLInputElement>) {
-    const seleccion = Array.from(event.target.files ?? []);
-    event.target.value = ""; // permite volver a elegir los mismos archivos
-    if (seleccion.length === 0) return;
+  function usarMesInicial(mes: string) {
+    const nuevoInicio = `${mes}-01T00:00`;
+    const mesAnterior = configuracion.inicioSimulado.slice(0, 7);
+    if (mesAnterior && mesAnterior !== mes) {
+      const permitidos = periodosAdmitidos(configuracion.escenario, nuevoInicio);
+      setArchivosBloqueos(archivosBloqueos.filter((archivo) =>
+        permitidos.includes(periodoDesdeArchivoBloqueos(archivo.name) ?? ""),
+      ));
+      setErrorBloqueos(null);
+    }
+    fijarInicioDesdeArchivo(nuevoInicio);
+  }
 
-    const periodos = seleccion.map((archivo) => periodoDesdeArchivoVentas(archivo.name));
-    if (seleccion.length > 2) {
-      setErrorPedidos("Selecciona como máximo dos archivos mensuales de pedidos.");
-      return;
+  function handlePedidos(seleccion: File[], accion: AccionArchivos) {
+    try {
+      const archivos = seleccionarArchivosMensuales(
+        archivosPedidos, seleccion, accion, periodoDesdeArchivoVentas, "ventas.202601.txt",
+      );
+      setArchivosPedidos(archivos);
+      setErrorPedidos(null);
+      const mes = mesInicialAutomatico(archivos, configuracion.inicioSimulado, inicioPorArchivo);
+      if (mes) usarMesInicial(mes);
+    } catch (cause) {
+      setErrorPedidos(cause instanceof Error ? cause.message : "No se pudieron seleccionar los pedidos.");
     }
-    if (periodos.some((periodo) => !periodo)) {
-      setErrorPedidos("Los archivos deben llamarse ventas.AAAAMM.txt, por ejemplo ventas.202601.txt.");
-      return;
-    }
-    if (new Set(periodos).size !== periodos.length) {
-      setErrorPedidos("Selecciona meses distintos; no se puede cargar el mismo mes dos veces.");
-      return;
-    }
+  }
 
-    // Se pueden agregar los dos meses en selecciones separadas.
-    // Si se vuelve a escoger un mes, se sustituye solo ese archivo.
-    const nuevosPeriodos = new Set(periodos);
-    const anteriores = archivosPedidos.filter((archivo) =>
-      !nuevosPeriodos.has(periodoDesdeArchivoVentas(archivo.name)),
-    );
-    const ordenados = [...anteriores, ...seleccion].sort((a, b) => a.name.localeCompare(b.name));
-    if (ordenados.length > 2) {
-      setErrorPedidos("Ya seleccionaste dos meses. Quita la selección para elegir otros.");
-      return;
-    }
-    setArchivosPedidos(ordenados);
+  function limpiarPedidos() {
+    setArchivosPedidos([]);
     setErrorPedidos(null);
-    if (!configuracion.inicioSimulado) {
-      const primero = periodoDesdeArchivoVentas(ordenados[0].name);
-      if (primero) actualizarConfiguracion({ inicioSimulado: `${primero}-01T00:00` });
+    if (inicioPorArchivo) actualizarConfiguracion({ inicioSimulado: "" });
+  }
+
+  function handleBloqueos(seleccion: File[], accion: AccionArchivos) {
+    try {
+      const archivos = seleccionarArchivosMensuales(
+        archivosBloqueos, seleccion, accion, periodoDesdeArchivoBloqueos, "bloqueo.2601.txt",
+      );
+      setArchivosBloqueos(archivos);
+      setErrorBloqueos(null);
+    } catch (cause) {
+      setErrorBloqueos(cause instanceof Error ? cause.message : "No se pudieron seleccionar los bloqueos.");
     }
   }
 
-  function handleBloqueos(event: ChangeEvent<HTMLInputElement>) {
-    const seleccion = Array.from(event.target.files ?? []);
-    event.target.value = "";
-    if (seleccion.length === 0) return;
-
-    const periodos = seleccion.map((archivo) => periodoDesdeArchivoBloqueos(archivo.name));
-    if (seleccion.length > 2) {
-      setErrorBloqueos("Selecciona como máximo dos archivos mensuales de bloqueos.");
-      return;
-    }
-    if (periodos.some((periodo) => !periodo)) {
-      setErrorBloqueos("Los archivos deben llamarse bloqueo.AAMM.txt, por ejemplo bloqueo.2601.txt.");
-      return;
-    }
-    if (new Set(periodos).size !== periodos.length) {
-      setErrorBloqueos("Selecciona bloqueos de meses distintos.");
-      return;
-    }
-    const nuevosPeriodos = new Set(periodos);
-    const anteriores = archivosBloqueos.filter((archivo) =>
-      !nuevosPeriodos.has(periodoDesdeArchivoBloqueos(archivo.name)),
-    );
-    const ordenados = [...anteriores, ...seleccion].sort((a, b) => a.name.localeCompare(b.name));
-    if (ordenados.length > 2) {
-      setErrorBloqueos("Ya seleccionaste dos meses. Quita la selección para elegir otros.");
-      return;
-    }
-    setArchivosBloqueos(ordenados);
-    setErrorBloqueos(null);
-  }
+  const selectorBloqueos = (
+    <>
+      <ArchivoSelector
+        titulo="Bloqueos (opcional)"
+        descripcion="bloqueo.AAMM.txt"
+        archivos={archivosBloqueos}
+        onChange={handleBloqueos}
+        onLimpiar={() => { setArchivosBloqueos([]); setErrorBloqueos(null); }}
+        ayuda={`${usaDatosHistoricos ? "Puedes seleccionar los bloqueos de ambos meses." :
+        `Mes actual o siguiente (${periodosBloqueosDiaADia().map(periodoLegible).join(" o ")}).`} ${AYUDA_ALCANCE_BLOQUEOS}`}
+        error={errorBloqueos}
+      />
+      {archivosBloqueos.map((archivo) => <button type="button" key={archivo.name}
+        className="mr-3 mt-2 text-xs font-medium text-orange-300 underline hover:text-orange-200"
+        onClick={() => setArchivoEnEdicion(archivo)}>
+        Editar bloqueos de {periodoLegible(periodoDesdeArchivoBloqueos(archivo.name)!)}
+      </button>)}
+      {archivoEnEdicion && archivosBloqueos.includes(archivoEnEdicion) && <EditorBloqueos
+        archivo={archivoEnEdicion} onCerrar={() => setArchivoEnEdicion(null)}
+        onGuardar={(editado) => {
+          setArchivosBloqueos(archivosBloqueos.map((archivo) => archivo === archivoEnEdicion ? editado : archivo));
+          setArchivoEnEdicion(null);
+        }} />}
+    </>
+  );
 
   if (!usaDatosHistoricos) {
     return (
@@ -132,17 +139,7 @@ export function OrigenDatos({
         </div>
 
         <div className="mt-5">
-          <ArchivoSelector
-            titulo="Bloqueos (opcional)"
-            descripcion="bloqueo.AAMM.txt"
-            archivos={archivosBloqueos}
-            inputRef={inputBloqueosRef}
-            onChange={handleBloqueos}
-            onAbrir={() => inputBloqueosRef.current?.click()}
-            onLimpiar={() => { setArchivosBloqueos([]); setErrorBloqueos(null); }}
-            ayuda={`Mes actual o siguiente (${periodosBloqueosDiaADia().map(periodoLegible).join(" o ")}). ${AYUDA_ALCANCE_BLOQUEOS}`}
-            error={errorBloqueos}
-          />
+          {selectorBloqueos}
         </div>
       </Card>
     );
@@ -152,6 +149,12 @@ export function OrigenDatos({
   const pedidosSeleccionados = new Map(
     archivosPedidos.map((archivo) => [periodoDesdeArchivoVentas(archivo.name), archivo.name]),
   );
+
+  const primerMes = archivosPedidos.length ? periodoDesdeArchivoVentas(archivosPedidos[0].name) : null;
+  const mesesPermitidos = periodosAdmitidos(configuracion.escenario, configuracion.inicioSimulado);
+  const ofrecerCambioInicio = primerMes && configuracion.inicioSimulado && !inicioPorArchivo &&
+    primerMes !== configuracion.inicioSimulado.slice(0, 7);
+  const siguienteOpcional = configuracion.escenario === "COLAPSO" ? mesesPermitidos[1] : undefined;
 
   return (
     <Card className="h-fit border-slate-800 bg-[#151b23] p-4">
@@ -201,6 +204,11 @@ export function OrigenDatos({
             })}
           </ul>
         )}
+        {siguienteOpcional && <p className="mt-3 text-xs leading-5 text-slate-400">
+          Puedes continuar en {periodoLegible(siguienteOpcional)} si hay ventas cargadas para ese mes.
+          {periodosPorNombre.has(siguienteOpcional) ? " Ya está en la base de datos."
+            : pedidosSeleccionados.has(siguienteOpcional) ? " Archivo seleccionado." : " El segundo mes es opcional."}
+        </p>}
       </div>
 
       <div className="mt-5">
@@ -208,100 +216,79 @@ export function OrigenDatos({
           titulo={mesesFaltantes.length > 0 ? "Pedidos requeridos" : "Pedidos (opcional)"}
           descripcion="ventas.AAAAMM.txt"
           archivos={archivosPedidos}
-          inputRef={inputPedidosRef}
           onChange={handlePedidos}
-          onAbrir={() => inputPedidosRef.current?.click()}
-          onLimpiar={() => { setArchivosPedidos([]); setErrorPedidos(null); }}
+          onLimpiar={limpiarPedidos}
           ayuda={mesesFaltantes.length > 0
             ? `Falta: ${mesesFaltantes.map(archivoVentasEsperado).join(", ")}`
-            : "La cobertura necesaria ya está disponible en la base de datos."}
+            : mesesRequeridos.length ? "Los meses requeridos están cubiertos con los archivos o la base de datos."
+              : "Selecciona ventas para proponer una fecha de inicio, o indica una fecha con pedidos ya cargados."}
           error={errorPedidos}
         />
+        {ofrecerCambioInicio && <button type="button" onClick={() => usarMesInicial(primerMes)}
+          className="mt-2 rounded px-2 py-1 text-xs font-medium text-orange-300 underline hover:text-orange-200">
+          Usar el 1 de {periodoLegible(primerMes)} como inicio
+        </button>}
       </div>
 
       <div className="mt-5">
-        <ArchivoSelector
-          titulo="Bloqueos (opcional)"
-          descripcion="bloqueo.AAMM.txt"
-          archivos={archivosBloqueos}
-          inputRef={inputBloqueosRef}
-          onChange={handleBloqueos}
-          onAbrir={() => inputBloqueosRef.current?.click()}
-          onLimpiar={() => { setArchivosBloqueos([]); setErrorBloqueos(null); }}
-          ayuda={`Puedes seleccionar los bloqueos de ambos meses. ${AYUDA_ALCANCE_BLOQUEOS}`}
-          error={errorBloqueos}
-        />
+        {selectorBloqueos}
       </div>
     </Card>
   );
 }
 
+type AccionArchivos = "reemplazar" | "agregar";
+
 function ArchivoSelector({
-  titulo,
-  descripcion,
-  archivos,
-  inputRef,
-  onChange,
-  onAbrir,
-  onLimpiar,
-  ayuda,
-  error,
+  titulo, descripcion, archivos, onChange, onLimpiar, ayuda, error,
 }: {
   titulo: string;
   descripcion: string;
   archivos: File[];
-  inputRef: React.RefObject<HTMLInputElement | null>;
-  onChange: (event: ChangeEvent<HTMLInputElement>) => void;
-  onAbrir: () => void;
+  onChange: (seleccion: File[], accion: AccionArchivos) => void;
   onLimpiar: () => void;
   ayuda: string;
   error: string | null;
 }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const accion = useRef<AccionArchivos>("reemplazar");
+
+  function elegir(modo: AccionArchivos) {
+    accion.current = modo;
+    inputRef.current?.click();
+  }
+
+  function recibir(event: ChangeEvent<HTMLInputElement>) {
+    const seleccion = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (seleccion.length) onChange(seleccion, accion.current);
+  }
+
   return (
     <div>
       <p className="mb-2 text-xs font-semibold uppercase text-slate-400">{titulo}</p>
-      <input
-        ref={inputRef}
-        type="file"
-        accept=".txt,text/plain"
-        multiple
-        className="hidden"
-        onChange={onChange}
-      />
-      <button
-        type="button"
-        onClick={onAbrir}
-        className={[
-          "flex min-h-24 w-full flex-col items-center justify-center rounded-md border border-dashed px-4 transition",
-          archivos.length > 0
-            ? "border-green-700 bg-green-950/10"
-            : "border-slate-700 bg-[#11161d] hover:border-orange-500",
-        ].join(" ")}
-      >
-        {archivos.length > 0 ? (
-          <FileCheck2 className="mb-2 size-6 text-green-400" />
-        ) : (
-          <FileUp className="mb-2 size-6 text-slate-400" />
-        )}
-        <span className="text-sm text-slate-300">
-          {archivos.length > 0 ? `${archivos.length} archivo(s) seleccionado(s)` : `Selecciona hasta 2 archivos ${descripcion}`}
+      <input ref={inputRef} type="file" accept=".txt,text/plain" multiple className="hidden"
+        aria-label={titulo} onChange={recibir} />
+      <button type="button" onClick={() => elegir("reemplazar")}
+        className={`flex min-h-24 w-full flex-col items-center justify-center rounded-md border border-dashed px-4 py-3 transition hover:border-orange-500 ${archivos.length ? "border-green-700 bg-green-950/10" : "border-slate-700 bg-[#11161d]"}`}>
+        {archivos.length ? <FileCheck2 className="mb-2 size-6 text-green-400" /> : <FileUp className="mb-2 size-6 text-slate-400" />}
+        <span className="text-sm font-medium text-slate-200">
+          {archivos.length ? "Reemplazar archivos" : "Elegir archivos"}
         </span>
-        {archivos.map((archivo) => (
-          <span className="mt-1 text-xs text-green-300" key={archivo.name}>
-            {archivo.name}
-          </span>
-        ))}
-        <span className="mt-1 text-[11px] text-slate-500">{ayuda}</span>
-        <span className="mt-1 text-[11px] text-slate-500">
-          Puedes agregar los meses uno por uno, o seleccionar ambos con Ctrl + clic.
-        </span>
+        <span className="mt-1 text-xs text-slate-400">{descripcion} · Hasta dos meses consecutivos</span>
+        {archivos.map((archivo) => <span key={archivo.name} className="mt-1 text-xs text-green-300">{archivo.name}</span>)}
       </button>
-      {archivos.length > 0 && (
-        <button type="button" onClick={onLimpiar} className="mt-2 text-xs text-slate-400 underline hover:text-slate-200">
+      {archivos.length > 0 && <div className="mt-2 flex flex-wrap items-center gap-4">
+        {archivos.length === 1 && <button type="button" onClick={() => elegir("agregar")}
+          className="rounded-md border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800">
+          Añadir otro mes
+        </button>}
+        <button type="button" onClick={onLimpiar} className="text-xs text-slate-400 underline hover:text-slate-200">
           Quitar selección
         </button>
-      )}
-      {error && <p className="mt-2 text-xs text-red-400">{error}</p>}
+      </div>}
+      <p className="mt-2 text-[11px] leading-5 text-slate-400">{ayuda}</p>
+      {error && <p role="alert" className="mt-2 text-xs text-red-400">{error}</p>}
     </div>
   );
 }

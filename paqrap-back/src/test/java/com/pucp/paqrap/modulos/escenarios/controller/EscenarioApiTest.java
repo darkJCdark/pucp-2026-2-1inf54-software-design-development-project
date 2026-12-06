@@ -167,6 +167,25 @@ class EscenarioApiTest {
     }
 
     @Test
+    void elPanelDeEntregasRespetaLaPausaYElCierreDeLaEjecucion() throws Exception {
+        long id = crearCincoDias();
+        String url = "/api/escenarios/" + id + "/entregas-4h";
+        accion(id, "iniciar").andExpect(status().isOk());
+        reloj.avanzar(Duration.ofSeconds(90));
+        accion(id, "pausar").andExpect(status().isOk());
+        reloj.avanzar(Duration.ofHours(1));
+        mvc.perform(get(url)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.instante").value("2026-01-01T09:00:00Z"))
+                .andExpect(jsonPath("$.detalleDisponible").value(true))
+                .andExpect(jsonPath("$.entregadas").isArray()).andExpect(jsonPath("$.previstas").isArray());
+        accion(id, "detener").andExpect(status().isOk());
+        mvc.perform(get(url)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.previstas").isEmpty())
+                .andExpect(jsonPath("$.instante").value("2026-01-01T09:00:00Z"));
+        mvc.perform(get("/api/escenarios/9999999/entregas-4h")).andExpect(status().isNotFound());
+    }
+
+    @Test
     void recorreElCicloDeVidaConElRelojSimulado() throws Exception {
         long id = crearCincoDias();
 

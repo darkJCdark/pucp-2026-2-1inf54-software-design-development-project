@@ -9,6 +9,9 @@ import { useUmbralesEjecucion } from "@/context/ConfiguracionContext";
 import { nivelSemaforo, type NivelSemaforo } from "@/features/configuracion/semaforo";
 
 import type { SeleccionLista } from "./ListaPedidosEjecucion";
+import type { PedidoOperacion } from "./ejecucion.types";
+import { despachosPorAlmacen } from "./despachosAlmacen";
+import { DespachosAlmacen } from "./PanelDespachosAlmacen";
 import { operacionesAlmacen } from "./operacionesAlmacen";
 
 type VentanaAlmacen = keyof ReturnType<typeof operacionesAlmacen>;
@@ -21,6 +24,8 @@ const TITULOS = {
 interface ListaAlmacenesProps {
   monitoreo: MonitoreoResponseDto;
   ejecucionId: number;
+  pedidos: PedidoOperacion[];
+  visible: boolean;
   plan: PlanResponseDto | null;
   seleccionId?: string | null;
   onSeleccionar: (seleccion: SeleccionLista) => void;
@@ -28,10 +33,21 @@ interface ListaAlmacenesProps {
 
 export function ListaAlmacenes({
   monitoreo,
+  ejecucionId,
+  pedidos,
+  visible,
   plan,
   seleccionId,
   onSeleccionar,
 }: ListaAlmacenesProps) {
+  const [despachoAbierto, setDespachoAbierto] = useState<string | null>(null);
+  const verDespachos = Boolean(despachoAbierto) && visible;
+  const porAlmacen = useMemo(() => despachosPorAlmacen(verDespachos ? plan : null), [verDespachos, plan]);
+  const clientes = useMemo(() => new Map(verDespachos ? pedidos.map(p => [p.id, p.clienteId]) : []), [pedidos, verDespachos]);
+  const enRuta = useMemo(() => new Set(monitoreo.vehiculos.filter(v =>
+    v.estado === "IN_ROUTE" && v.cargaActual > 0 && v.motivoDetencion !== "MANTENIMIENTO" && v.motivoDetencion !== "AVERIA"
+  ).map(v => v.id)), [monitoreo.vehiculos]);
+  const activa = monitoreo.escenario.estado === "RUNNING" || monitoreo.escenario.estado === "PAUSED";
   const [busqueda, setBusqueda] = useState("");
   const [ventana, setVentana] = useState<{ almacenId: string; tipo: VentanaAlmacen } | null>(null);
   const { umbrales: configuracion } = useUmbralesEjecucion();
@@ -118,7 +134,15 @@ export function ListaAlmacenes({
                 )}
 
                 </button>
-                <p className="mt-2 text-[10px] text-slate-500">Operaciones de almacén · plan vigente, no entregas confirmadas</p>
+                <button type="button" aria-expanded={despachoAbierto === almacen.id}
+                  onClick={() => setDespachoAbierto(despachoAbierto === almacen.id ? null : almacen.id)}
+                  className="mt-3 rounded border border-slate-700 px-2 py-1 text-xs text-orange-300">
+                  {despachoAbierto === almacen.id ? "Cerrar despachos" : "Ver pedidos despachados"}
+                </button>
+                {despachoAbierto === almacen.id && <DespachosAlmacen key={`${ejecucionId}-${almacen.id}`} almacenId={almacen.id}
+                  ejecucionId={ejecucionId} visible={visible} ahora={ahora} activa={activa} porAlmacen={porAlmacen}
+                  enRuta={enRuta} clientes={clientes} onSeleccionar={onSeleccionar} />}
+                <p className="mt-2 text-[10px] text-slate-500">Llegadas de vehículos al almacén según el plan vigente</p>
                 <div className="mt-3 grid grid-cols-3 gap-1 text-center text-[9px]">
                   <MiniDato
                     label="En tránsito"

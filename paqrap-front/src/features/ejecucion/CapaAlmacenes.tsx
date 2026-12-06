@@ -29,7 +29,7 @@ interface CapaAlmacenesProps {
     AlmacenMapa[];
 
   filtroStock:
-    NivelSemaforo;
+    NivelSemaforo | "ILIMITADO";
 
   verdeHasta:
     number;
@@ -105,13 +105,7 @@ function CapaAlmacenesBase({
               ambarHasta,
             );
 
-          if (
-            !central &&
-            filtroStock !==
-              "TODOS" &&
-            filtroStock !==
-              nivel
-          ) {
+          if (filtroStock !== "TODOS" && filtroStock !== (central ? "ILIMITADO" : nivel)) {
             return null;
           }
 

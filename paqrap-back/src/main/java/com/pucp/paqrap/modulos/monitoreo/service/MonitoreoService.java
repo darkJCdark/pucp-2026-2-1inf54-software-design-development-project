@@ -73,10 +73,9 @@ public class MonitoreoService {
                 .or(() -> Optional.ofNullable(escenario.finSimulado()))
                 .orElse(escenario.inicioSimulado());
 
-        // Solo las averías de este escenario, igual que el ejecutor y el planificador.
-        List<AveriaResponse> averiasActivas = averiaService
-                .listar(null, null, ejecucionId, null, instante.plusNanos(1)).stream()
-                .filter(averia -> averia.indisponibleHasta().isAfter(instante))
+        List<AveriaResponse> registradas = averiaService.listar(null, null, ejecucionId, null, null);
+        List<AveriaResponse> averiasActivas = registradas.stream()
+                .filter(averia -> !averia.ocurridaEn().isAfter(instante) && averia.indisponibleHasta().isAfter(instante))
                 .toList();
         Map<String, Instant> averiadoHasta = averiasActivas.stream()
                 .collect(Collectors.toMap(AveriaResponse::vehiculoId, AveriaResponse::indisponibleHasta,
@@ -105,7 +104,8 @@ public class MonitoreoService {
                         hasta = refrigerio.get();
                     }
                     return new MonitoreoResponse.Vehiculo(v.id(), v.tipo(), v.estado(), v.x(), v.y(),
-                            v.cargaActual(), averiadoHasta.get(v.id()), motivo, hasta);
+                            v.cargaActual(), averiadoHasta.get(v.id()), motivo, hasta,
+                            ejecutorPlan.origenTrayecto(ejecucionId, v.id()), ejecutorPlan.kmRecorridos(ejecucionId, v.id(), instante));
                 })
                 .toList();
 
@@ -131,7 +131,7 @@ public class MonitoreoService {
                 .orElse(new MonitoreoResponse.Ejecucion(0, 0, 0, 0, 0, enRuta));
 
         return new MonitoreoResponse(escenario, instante, pedidoService.resumen(ejecucionId, escenario.inicioSimulado(), instante),
-                vehiculos, almacenes, bloqueoService.vigentesPara(ejecucionId, instante), averiasActivas, ejecucion,
+                vehiculos, almacenes, bloqueoService.vigentesPara(ejecucionId, instante), averiasActivas, registradas.size(), ejecucion,
                 detectorColapso.colapso(ejecucionId).orElse(null), detectorColapso.alertas(ejecucionId));
     }
 }

@@ -102,6 +102,7 @@ export function BloqueTiempos({
         )}
       />
 
+      {escenario.tipo !== "DAY_TO_DAY" && <>
       <div className="border-t border-slate-800" />
 
       <FilaTiempo
@@ -116,6 +117,7 @@ export function BloqueTiempos({
           transcurridoReal,
         )}
       />
+      </>}
     </div>
   );
 }
@@ -162,26 +164,13 @@ function fechaMs(
   return new Date(valor).getTime();
 }
 
-function formatearFechaHora(
-  valorMs: number,
-) {
-  if (!Number.isFinite(valorMs)) {
-    return "—";
-  }
+const formatoLima = new Intl.DateTimeFormat("es-PE", {
+  timeZone: "America/Lima", day: "2-digit", month: "2-digit", year: "numeric",
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+});
 
-  return new Intl.DateTimeFormat(
-    "es-PE",
-    {
-      timeZone: "America/Lima",
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: false,
-    },
-  ).format(new Date(valorMs));
+function formatearFechaHora(valorMs: number) {
+  return Number.isFinite(valorMs) ? formatoLima.format(valorMs) : "—";
 }
 
 function formatearDuracionCompacta(
@@ -248,7 +237,7 @@ export function FranjaTiempos({
 
   return (
     <div className="rounded-lg border border-slate-700 bg-[#11161d]/97 px-3 py-1.5 text-[11px] leading-4 text-slate-300 shadow-2xl">
-      <p className="whitespace-nowrap">
+      <p className="flex flex-wrap items-baseline gap-x-1">
         <span className="font-semibold text-white">{etiquetaSimulado}</span>{" "}
         <span className="tabular-nums">
           {formatearFechaHora(tiempos.instanteSimuladoMs)}
@@ -258,7 +247,7 @@ export function FranjaTiempos({
         </span>
       </p>
 
-      <p className="whitespace-nowrap">
+      {escenario.tipo !== "DAY_TO_DAY" && <p className="flex flex-wrap items-baseline gap-x-1">
         <span className="font-semibold text-white">Hora real</span>{" "}
         <span className="tabular-nums">
           {formatearFechaHora(tiempos.referenciaReal)}
@@ -266,7 +255,7 @@ export function FranjaTiempos({
         <span className="text-slate-400">
           · Transcurrido: {formatearDuracionLarga(tiempos.transcurridoReal)}
         </span>
-      </p>
+      </p>}
     </div>
   );
 }

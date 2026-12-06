@@ -9,7 +9,6 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -126,12 +125,13 @@ public class ReplanificacionSaService implements ReplanificacionService {
             }
         }
         estado.pedidos = pedidos;
-        estado.bloqueos = new ArrayList<>(solicitud.bloqueosActivos());
-        estado.bloqueosConocidos = new HashSet<>(solicitud.bloqueosActivos());
+        for (RoadBlock bloqueo : solicitud.bloqueosActivos()) {
+            if (bloqueo.endsAt().isAfter(solicitud.horaPlanificacion())) estado.bloqueos.put(bloqueo, bloqueo);
+        }
         // Igual que el plan sin replanificación: las averías ya registradas cuentan desde el inicio.
         estado.averias = new ArrayList<>(fuente.averias(ejecucionId));
         CandidatoReplanificacion candidato = calcularCandidato(estado, MotivoReplanificacion.INICIO,
-                solicitud.horaPlanificacion(), List.of(), List.of(), List.of(), List.of(), false, Set.of());
+                solicitud.horaPlanificacion(), List.of(), estado.bloqueos, List.of(), List.of(), false, Set.of());
         ReplanificacionResponse respuesta = confirmarInterno(candidato);
         ejecuciones.put(ejecucionId, estado);
         return respuesta;
@@ -154,18 +154,22 @@ public class ReplanificacionSaService implements ReplanificacionService {
                 throw new ReglaNegocioException("El pedido " + pedido.id() + " ya existe en la ejecución " + ejecucionId);
             }
         }
-        // Cada bloqueo nuevo rige desde max(inicio, ahora); uno ya vencido o ya conocido no altera las rutas.
-        Set<RoadBlock> recibidos = new LinkedHashSet<>();
-        List<RoadBlock> bloqueos = new ArrayList<>();
-        for (RoadBlock bloqueo : eventos.bloqueos()) {
-            Objects.requireNonNull(bloqueo, "bloqueo es requerido");
-            if (estado.bloqueosConocidos.contains(bloqueo) || !recibidos.add(bloqueo)) {
-                continue;
+        // Un horizonte leído de BD sustituye el anterior (una recarga puede mover o quitar tramos).
+        // Las llamadas incrementales conservan los que no mencionan. La copia se publica al confirmar el plan.
+        Map<RoadBlock, RoadBlock> bloqueos = new LinkedHashMap<>();
+        if (!eventos.horizonteBloqueosCompleto()) {
+            estado.bloqueos.forEach((original, efectivo) -> {
+                if (original.endsAt().isAfter(ahora)) bloqueos.put(original, efectivo);
+            });
+        }
+        for (RoadBlock original : eventos.bloqueos()) {
+            if (!original.endsAt().isAfter(ahora) || bloqueos.containsKey(original)) continue;
+            RoadBlock efectivo = estado.bloqueos.get(original);
+            if (efectivo == null) {
+                efectivo = original.startsAt().isBefore(ahora)
+                        ? new RoadBlock(ahora, original.endsAt(), original.nodes()) : original;
             }
-            Instant inicio = bloqueo.startsAt().isAfter(ahora) ? bloqueo.startsAt() : ahora;
-            if (bloqueo.endsAt().isAfter(inicio)) {
-                bloqueos.add(new RoadBlock(inicio, bloqueo.endsAt(), bloqueo.nodes()));
-            }
+            bloqueos.put(original, efectivo);
         }
         Set<String> flota = new HashSet<>(fuente.flota().stream().map(Vehicle::id).toList());
         for (BreakdownEvent averia : eventos.averias()) {
@@ -177,19 +181,20 @@ public class ReplanificacionSaService implements ReplanificacionService {
         // Los bloqueos futuros del horizonte no son un evento: solo cuenta uno que empezó desde la replanificación
         // anterior o uno nuevo que ya empezó.
         boolean bloqueoIniciado = eventos.bloqueos().stream().anyMatch(bloqueo -> !bloqueo.startsAt().isAfter(ahora)
-                && (bloqueo.startsAt().isAfter(estado.ultimaHora) || recibidos.contains(bloqueo)));
+                && (bloqueo.startsAt().isAfter(estado.ultimaHora) || !estado.bloqueos.containsKey(bloqueo) && bloqueos.containsKey(bloqueo)));
         boolean bloqueoTerminado = eventos.bloqueosTerminados().stream().anyMatch(bloqueo ->
                 !bloqueo.endsAt().isAfter(ahora) && bloqueo.endsAt().isAfter(estado.ultimaHora));
+        boolean bloqueoRetirado = eventos.horizonteBloqueosCompleto() && estado.bloqueos.keySet().stream()
+                .anyMatch(bloqueo -> bloqueo.endsAt().isAfter(ahora) && !bloqueos.containsKey(bloqueo));
+        boolean cambioBloqueo = bloqueoIniciado || bloqueoTerminado || bloqueoRetirado;
         MotivoReplanificacion motivo = !eventos.averias().isEmpty() || !eventos.averiasTerminadas().isEmpty()
                 ? MotivoReplanificacion.AVERIA
-                : bloqueoIniciado || bloqueoTerminado ? MotivoReplanificacion.BLOQUEO
+                : cambioBloqueo ? MotivoReplanificacion.BLOQUEO
                 : !eventos.pedidos().isEmpty() ? MotivoReplanificacion.NUEVO_PEDIDO
                 : MotivoReplanificacion.PERIODICO;
-        CandidatoReplanificacion candidato = calcularCandidato(estado, motivo, ahora, List.copyOf(nuevos.values()),
-                bloqueos, eventos.averias(), eventos.averiasTerminadas(), bloqueoIniciado || bloqueoTerminado,
+        return calcularCandidato(estado, motivo, ahora, List.copyOf(nuevos.values()),
+                bloqueos, eventos.averias(), eventos.averiasTerminadas(), cambioBloqueo,
                 Set.copyOf(eventos.tiposFlotaActualizados()));
-        candidato.bloqueosConocidos = Set.copyOf(recibidos);
-        return candidato;
     }
 
     @Override
@@ -228,24 +233,20 @@ public class ReplanificacionSaService implements ReplanificacionService {
 
     /** Solo para pruebas: bloqueos con los que planifica la ejecución. */
     synchronized List<RoadBlock> bloqueosVigentes(long ejecucionId) {
-        return List.copyOf(obtener(ejecucionId).bloqueos);
+        return List.copyOf(obtener(ejecucionId).bloqueos.values());
     }
 
     // ------------------------------------------------------------------ replanificación
 
     private CandidatoReplanificacion calcularCandidato(EstadoEjecucion estado, MotivoReplanificacion motivo, Instant ahora,
-                                                 List<Order> nuevosPedidos, List<RoadBlock> nuevosBloqueos,
+                                                 List<Order> nuevosPedidos, Map<RoadBlock, RoadBlock> bloqueosDelCiclo,
                                                  List<BreakdownEvent> nuevasAverias, List<BreakdownEvent> averiasTerminadas,
                                                  boolean cambioBloqueo,
                                                  Set<VehicleType> tiposFlotaActualizados) {
         // 1. Datos con los eventos aplicados (el estado se confirma recién al final).
         Map<String, Order> pedidos = new LinkedHashMap<>(estado.pedidos);
         nuevosPedidos.forEach(pedido -> pedidos.put(pedido.id(), pedido));
-        // Lo vencido ya no afecta a ningún plan: sin podarlo, las listas crecen durante meses y cada camino mínimo
-        // y cada consulta de disponibilidad las recorre completas.
-        List<RoadBlock> bloqueos = new ArrayList<>(estado.bloqueos);
-        bloqueos.addAll(nuevosBloqueos);
-        bloqueos.removeIf(bloqueo -> !bloqueo.endsAt().isAfter(ahora));
+        List<RoadBlock> bloqueos = List.copyOf(bloqueosDelCiclo.values());
         List<BreakdownEvent> averias = new ArrayList<>(estado.averias);
         averias.addAll(nuevasAverias);
         BreakdownAvailabilityCalculator calculadorAverias = new BreakdownAvailabilityCalculator(ShiftSchedule.defaultSchedule());
@@ -429,7 +430,7 @@ public class ReplanificacionSaService implements ReplanificacionService {
                 .filter(id -> !ocupados.contains(id) && !snapshot.isVehiclePlannableAt(id, ahora))
                 .sorted().toList();
       return new CandidatoReplanificacion(estado, motivo, ahora, numero, duracionMs, plan, programadas,
-                planResponse, conservadas, nuevas, reasignados, noDisponibles, pedidos, bloqueos, averias, forzados,
+                planResponse, conservadas, nuevas, reasignados, noDisponibles, pedidos, bloqueosDelCiclo, averias, forzados,
                 entregados, retiros, vigentes);
     }
 
@@ -469,7 +470,6 @@ public class ReplanificacionSaService implements ReplanificacionService {
                 candidato.reasignados, candidato.noDisponibles);
         candidato.estado.pedidos = candidato.pedidos;
         candidato.estado.bloqueos = candidato.bloqueos;
-        candidato.estado.bloqueosConocidos.addAll(candidato.bloqueosConocidos);
         candidato.estado.averias = candidato.averias;
         candidato.estado.estadosForzados = candidato.forzados;
         candidato.estado.entregados = candidato.entregados;
@@ -496,13 +496,12 @@ public class ReplanificacionSaService implements ReplanificacionService {
         private final List<String> reasignados;
         private final List<String> noDisponibles;
         private final Map<String, Order> pedidos;
-        private final List<RoadBlock> bloqueos;
+        private final Map<RoadBlock, RoadBlock> bloqueos;
         private final List<BreakdownEvent> averias;
         private final Map<String, VehicleOperationalState> forzados;
         private final Map<String, Integer> entregados;
         private final Map<String, Integer> retiros;
         private final List<RutaVigente> vigentes;
-        private Set<RoadBlock> bloqueosConocidos = Set.of();
         private boolean consumido;
 
         private CandidatoReplanificacion(EstadoEjecucion estado, MotivoReplanificacion motivo, Instant ahora,
@@ -510,7 +509,7 @@ public class ReplanificacionSaService implements ReplanificacionService {
                                          Map<String, ScheduledDeliveryRoute> programadas, PlanResponse planResponse,
                                          List<RutaVigente> conservadas, List<DeliveryRoute> nuevas,
                                          List<String> reasignados, List<String> noDisponibles,
-                                         Map<String, Order> pedidos, List<RoadBlock> bloqueos,
+                                         Map<String, Order> pedidos, Map<RoadBlock, RoadBlock> bloqueos,
                                          List<BreakdownEvent> averias, Map<String, VehicleOperationalState> forzados,
                                          Map<String, Integer> entregados, Map<String, Integer> retiros,
                                          List<RutaVigente> vigentes) {
@@ -527,7 +526,7 @@ public class ReplanificacionSaService implements ReplanificacionService {
             this.reasignados = List.copyOf(reasignados);
             this.noDisponibles = List.copyOf(noDisponibles);
             this.pedidos = new LinkedHashMap<>(pedidos);
-            this.bloqueos = List.copyOf(bloqueos);
+            this.bloqueos = new LinkedHashMap<>(bloqueos);
             this.averias = List.copyOf(averias);
             this.forzados = new HashMap<>(forzados);
             this.entregados = new HashMap<>(entregados);

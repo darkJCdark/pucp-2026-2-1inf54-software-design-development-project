@@ -21,9 +21,10 @@ export interface TrazosRuta {
 }
 
 // Las rutas del adaptador son inmutables. Evita parsear cientos de fechas en cada frame.
-const cacheTramos = new WeakMap<RutaMapa, TramoTemporizado[]>();
+type ConTramos = { tramos?: TramoRutaMapa[] | null };
+const cacheTramos = new WeakMap<ConTramos, TramoTemporizado[]>();
 
-export function obtenerTramosTemporizados(ruta: RutaMapa): TramoTemporizado[] {
+export function obtenerTramosTemporizados(ruta: ConTramos): TramoTemporizado[] {
   const guardados = cacheTramos.get(ruta);
   if (guardados) return guardados;
 

@@ -1,3 +1,5 @@
+import { nivelSemaforoCarga } from "./filtroCargaMapa";
+import { adaptarTipoVehiculo } from "@/services/monitoreo.adapter";
 import {
   memo,
   useMemo,
@@ -35,7 +37,6 @@ import {
 
 import type {
   RutaMapa,
-  TipoVehiculo,
   VehiculoMapa,
 } from "./ejecucion.types";
 
@@ -47,6 +48,9 @@ import type {
   NivelDetalleMapa,
   ViewportPixeles,
 } from "./mapaVisual.types";
+
+import { COLORES_VEHICULO } from "./simbolosFlotaMapa";
+import type { CategoriaPedidoMapa } from "./pedidosMapa";
 
 type NivelSemaforo =
   | "TODOS"
@@ -95,8 +99,11 @@ interface CapaDinamicaMapaProps {
   vehiculoSeleccionadoId:
     string | null;
 
+  rutaProductoId?: string | null;
   seleccionPedidoId:
     string | null;
+
+  pedidosVisibles: ReadonlyMap<string, CategoriaPedidoMapa>;
 
   mostrarRutas:
     boolean;
@@ -145,19 +152,6 @@ interface CapaDinamicaMapaProps {
     ReactNode;
 }
 
-const COLORES_VEHICULO:
-  Record<
-    TipoVehiculo,
-    string
-  > = {
-    AUTO:
-      "#EC4899",
-    MOTO:
-      "#22c55e",
-    BICICLETA:
-      "#f59e0b",
-  };
-
 function CapaDinamicaMapaBase({
   vehiculos,
   rutas,
@@ -169,6 +163,8 @@ function CapaDinamicaMapaBase({
   estadoEscenario,
   vehiculoSeleccionadoId,
   seleccionPedidoId,
+  rutaProductoId,
+  pedidosVisibles,
   mostrarRutas,
   mostrarAutos,
   mostrarMotos,
@@ -191,6 +187,12 @@ function CapaDinamicaMapaBase({
       estadoEscenario,
       !modoPan,
     );
+
+  const capacidadPorTipo = useMemo(() => new Map(tiposFlota.map((tipo) =>
+    [adaptarTipoVehiculo(tipo.tipo), tipo.capacidadPaquetes])), [tiposFlota]);
+  const vehiculosPorCarga = useMemo(() => filtroCarga === "TODOS" ? vehiculos :
+    vehiculos.filter((v) => nivelSemaforoCarga(v.cargaActual, capacidadPorTipo.get(v.tipo) ?? 0,
+      verdeHasta, ambarHasta) === filtroCarga), [vehiculos, filtroCarga, capacidadPorTipo, verdeHasta, ambarHasta]);
 
   const rutasPorVehiculo =
     useMemo(
@@ -238,14 +240,14 @@ function CapaDinamicaMapaBase({
     >(
       () =>
         construirVehiculosVisuales(
-          vehiculos,
+          vehiculosPorCarga,
           rutasPorVehiculo,
           instanteVehiculosMs,
         ),
       [
         instanteVehiculosMs,
         rutasPorVehiculo,
-        vehiculos,
+        vehiculosPorCarga,
       ],
     );
 
@@ -255,14 +257,14 @@ function CapaDinamicaMapaBase({
     >(
       () =>
         construirVehiculosVisuales(
-          vehiculos,
+          vehiculosPorCarga,
           rutasPorVehiculo,
           instanteRutasMs,
         ),
       [
         instanteRutasMs,
         rutasPorVehiculo,
-        vehiculos,
+        vehiculosPorCarga,
       ],
     );
 
@@ -275,6 +277,8 @@ function CapaDinamicaMapaBase({
       >
         <CapaRutas
           rutas={rutas}
+          pedidosVisibles={pedidosVisibles}
+          rutaProductoId={rutaProductoId}
           vehiculosVisuales={
             vehiculosVisualesRutas
           }
@@ -334,9 +338,7 @@ function CapaDinamicaMapaBase({
           nivelDetalle={
             nivelDetalle
           }
-          tiposFlota={
-            tiposFlota
-          }
+          capacidadPorTipo={capacidadPorTipo}
           vehiculoSeleccionadoId={
             vehiculoSeleccionadoId
           }
@@ -349,9 +351,7 @@ function CapaDinamicaMapaBase({
           mostrarBicicletas={
             mostrarBicicletas
           }
-          filtroCarga={
-            filtroCarga
-          }
+
           verdeHasta={
             verdeHasta
           }

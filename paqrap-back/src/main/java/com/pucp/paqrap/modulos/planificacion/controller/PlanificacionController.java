@@ -1,5 +1,7 @@
 package com.pucp.paqrap.modulos.planificacion.controller;
 
+import com.pucp.paqrap.modulos.planificacion.dto.ReportePlanResponse;
+import com.pucp.paqrap.modulos.planificacion.service.ReportePlanService;
 import com.pucp.paqrap.comun.error.RecursoNoEncontradoException;
 import com.pucp.paqrap.modulos.planificacion.dto.PlanResponse;
 import com.pucp.paqrap.modulos.planificacion.dto.ReplanificacionResponse;
@@ -15,7 +17,11 @@ public class PlanificacionController {
 
     private final PlanificadorSaAdapter adaptador;
 
-    public PlanificacionController(PlanificadorSaAdapter adaptador) {
+    private final ReportePlanService reportes;
+
+    public PlanificacionController(PlanificadorSaAdapter adaptador,
+                                  ReportePlanService reportes) {
+        this.reportes = reportes;
         this.adaptador = adaptador;
     }
 
@@ -27,6 +33,11 @@ public class PlanificacionController {
     public PlanResponse ultimoPlan(@PathVariable long ejecucionId) {
         return adaptador.ultimoPlan(ejecucionId)
                 .orElseThrow(() -> new RecursoNoEncontradoException("Plan de la ejecución", ejecucionId));
+    }
+
+    @GetMapping("/{ejecucionId}/plan-confirmado")
+    public ReportePlanResponse planConfirmado(@PathVariable long ejecucionId) {
+        return reportes.ultimoConfirmado(ejecucionId);
     }
 
     /** El mismo plan con el detalle de la última replanificación: motivo, rutas conservadas y nuevas, reasignados. */
