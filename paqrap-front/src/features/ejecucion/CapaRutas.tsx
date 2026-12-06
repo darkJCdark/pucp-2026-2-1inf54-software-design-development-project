@@ -26,8 +26,9 @@ import type {
   VehiculoVisual,
 } from "./CapaVehiculos";
 
-import type {
-  SeguimientoRuta,
+import {
+  obtenerSeguimientoRuta,
+  type SeguimientoRuta,
 } from "./seguimientoRuta";
 
 import type {
@@ -51,7 +52,10 @@ type ShapeKonva =
 type TrazoPixeles =
   number[];
 
+import type { CategoriaPedidoMapa } from "./pedidosMapa";
+
 interface CapaRutasProps {
+  pedidosVisibles: ReadonlyMap<string, CategoriaPedidoMapa>;
   rutas: RutaMapa[];
 
   vehiculosVisuales:
@@ -74,6 +78,7 @@ interface CapaRutasProps {
   vehiculoSeleccionadoId:
     string | null;
 
+  rutaProductoId?: string | null;
   seleccionPedidoId:
     string | null;
 
@@ -96,6 +101,7 @@ interface CapaRutasProps {
 }
 
 function CapaRutasBase({
+  pedidosVisibles,
   rutas,
   vehiculosVisuales,
   viewportPixeles,
@@ -106,6 +112,7 @@ function CapaRutasBase({
   mostrarBicicletas,
   vehiculoSeleccionadoId,
   seleccionPedidoId,
+  rutaProductoId,
   instanteMs,
   convertirX,
   convertirY,
@@ -133,6 +140,7 @@ function CapaRutasBase({
           return new Set<string>();
         }
 
+        if (rutaProductoId) return new Set([rutaProductoId]);
         return new Set(
           rutas
             .filter(
@@ -152,6 +160,7 @@ function CapaRutasBase({
       [
         rutas,
         seleccionPedidoId,
+        rutaProductoId,
       ],
     );
 
@@ -165,8 +174,7 @@ function CapaRutasBase({
     seleccionPedidoId !==
       null;
 
-  const dibujarFlechas =
-    nivelDetalle !== "BAJO";
+  const dibujarFlechas = false;
 
   return (
     <>
@@ -252,8 +260,8 @@ function CapaRutasBase({
           );
         }
 
-        const seguimiento =
-          visual.seguimiento;
+        const seguimiento = visual.ruta?.id === ruta.id ? visual.seguimiento
+          : obtenerSeguimientoRuta(ruta, visual.vehiculo, instanteMs);
 
         if (!seguimiento) {
           return null;
@@ -263,6 +271,7 @@ function CapaRutasBase({
           <RutaSeleccionadaBatch
             key={ruta.id}
             ruta={ruta}
+            pedidosVisibles={pedidosVisibles}
             seguimiento={
               seguimiento
             }
@@ -380,6 +389,7 @@ function RutaPendienteBatch({
 }
 
 interface RutaSeleccionadaBatchProps {
+  pedidosVisibles: ReadonlyMap<string, CategoriaPedidoMapa>;
   ruta:
     RutaMapa;
 
@@ -406,6 +416,7 @@ interface RutaSeleccionadaBatchProps {
 }
 
 function RutaSeleccionadaBatch({
+  pedidosVisibles,
   ruta,
   seguimiento,
   instanteMs,
@@ -448,15 +459,17 @@ function RutaSeleccionadaBatch({
       viewportPixeles,
     );
 
-  const mostrarFlechas =
-    nivelDetalle !== "BAJO";
+  const mostrarFlechas = true;
 
   const usarSombra =
     nivelDetalle === "ALTO";
 
   const paradasVisibles =
     seguimiento.paradas.filter(
-      ({ estado }) => {
+      ({ parada, estado }) => {
+        if (parada.tipo === "ENTREGA" && parada.pedidoId && !pedidosVisibles.has(parada.pedidoId)) {
+          return false;
+        }
         if (
           nivelDetalle ===
           "ALTO"
@@ -873,135 +886,74 @@ function dibujarTrazos(
   );
 }
 
+/**
+ * Flechas discretas sobre una polilínea, respetando su orden y dirección.
+ * Se dibujan dentro de los tramos, no sobre las paradas.
+ * Un único Shape conserva el batching original de React Konva.
+ */
 function agregarFlecha(
-  context:
-    ContextoShape,
-
-  puntos:
-    TrazoPixeles,
-
-  tamano:
-    number,
+  context: ContextoShape,
+  puntos: TrazoPixeles,
+  tamano: number,
 ) {
-  if (
-    puntos.length <
-      4 ||
-    tamano <=
-      0
-  ) {
-    return;
+  if (puntos.length < 4 || tamano <= 0) return;
+
+  // Distancia en píxeles del trazo mostrado (depende del zoom).
+  let longitudTotal = 0;
+  for (let i = 2; i < puntos.length; i += 2) {
+    const dx = puntos[i] - puntos[i - 2];
+    const dy = puntos[i + 1] - puntos[i - 1];
+    longitudTotal += Math.hypot(dx, dy);
   }
 
-  const ultimo =
-    puntos.length -
-    2;
+  // Un trazo muy pequeño no admite un triángulo legible.
+  const margen = Math.max(12, tamano * 1.8);
+  if (longitudTotal < margen * 2) return;
 
-  const anterior =
-    ultimo -
-    2;
+  // Una flecha centrada para trazos cortos; después, una cada 95 px.
+  // Se limita la cantidad para proteger el rendimiento al hacer zoom.
+  const separacion = 95;
+  const numeroFlechas = Math.min(
+    18,
+    Math.max(1, Math.floor((longitudTotal - margen * 2) / separacion) + 1),
+  );
+  const paso = (longitudTotal - margen * 2) / numeroFlechas;
+  let siguiente = margen + paso / 2;
+  let acumulado = 0;
+  let dibujadas = 0;
 
-  const x2 =
-    puntos[ultimo];
+  for (let i = 2; i < puntos.length && dibujadas < numeroFlechas; i += 2) {
+    const x1 = puntos[i - 2];
+    const y1 = puntos[i - 1];
+    const x2 = puntos[i];
+    const y2 = puntos[i + 1];
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const longitud = Math.hypot(dx, dy);
+    if (!Number.isFinite(longitud) || longitud < 0.001) continue;
 
-  const y2 =
-    puntos[
-      ultimo + 1
-    ];
+    const ux = dx / longitud;
+    const uy = dy / longitud;
+    while (
+      dibujadas < numeroFlechas &&
+      siguiente <= acumulado + longitud + 0.001
+    ) {
+      const fraccion = Math.max(0, Math.min(1, (siguiente - acumulado) / longitud));
+      const puntaX = x1 + fraccion * dx;
+      const puntaY = y1 + fraccion * dy;
+      const baseX = puntaX - ux * tamano;
+      const baseY = puntaY - uy * tamano;
+      const mitadAncho = tamano * 0.65;
 
-  const x1 =
-    puntos[anterior];
-
-  const y1 =
-    puntos[
-      anterior + 1
-    ];
-
-  const dx =
-    x2 - x1;
-
-  const dy =
-    y2 - y1;
-
-  const longitud =
-    Math.hypot(
-      dx,
-      dy,
-    );
-
-  if (
-    longitud <
-    0.001
-  ) {
-    return;
+      context.moveTo(puntaX, puntaY);
+      context.lineTo(baseX - uy * mitadAncho, baseY + ux * mitadAncho);
+      context.lineTo(baseX + uy * mitadAncho, baseY - ux * mitadAncho);
+      context.closePath();
+      dibujadas++;
+      siguiente += paso;
+    }
+    acumulado += longitud;
   }
-
-  const ux =
-    dx /
-    longitud;
-
-  const uy =
-    dy /
-    longitud;
-
-  const px =
-    -uy;
-
-  const py =
-    ux;
-
-  const largo =
-    tamano;
-
-  const ancho =
-    tamano *
-    0.65;
-
-  const baseX =
-    x2 -
-    ux *
-      largo;
-
-  const baseY =
-    y2 -
-    uy *
-      largo;
-
-  const izquierdaX =
-    baseX +
-    px *
-      ancho;
-
-  const izquierdaY =
-    baseY +
-    py *
-      ancho;
-
-  const derechaX =
-    baseX -
-    px *
-      ancho;
-
-  const derechaY =
-    baseY -
-    py *
-      ancho;
-
-  context.moveTo(
-    x2,
-    y2,
-  );
-
-  context.lineTo(
-    izquierdaX,
-    izquierdaY,
-  );
-
-  context.lineTo(
-    derechaX,
-    derechaY,
-  );
-
-  context.closePath();
 }
 
 function ParadaMarker({

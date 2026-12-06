@@ -83,8 +83,7 @@ public class BloqueoService {
     /** Si se indica {@code vigenteEn}, devuelve los bloqueos activos en ese instante; si no, los que se cruzan con [desde, hasta). */
     public List<BloqueoResponse> listar(Instant desde, Instant hasta, Instant vigenteEn) {
         if (vigenteEn != null) {
-            desde = vigenteEn;
-            hasta = vigenteEn.plusNanos(1);
+            return bloqueoRepository.vigentesEn(vigenteEn).stream().map(BloqueoResponse::de).toList();
         } else if (desde != null && hasta != null && !hasta.isAfter(desde)) {
             throw new IllegalArgumentException("'hasta' debe ser posterior a 'desde'");
         }
@@ -95,7 +94,7 @@ public class BloqueoService {
 
     /** Bloqueos activos en {@code instante} que la ejecución considera (solo los meses cargados para ella). */
     public List<BloqueoResponse> vigentesPara(long ejecucionId, Instant instante) {
-        List<RoadBlockEntity> vigentes = bloqueoRepository.buscarQueSeCruzan(instante, instante.plusNanos(1));
+        List<RoadBlockEntity> vigentes = bloqueoRepository.vigentesEn(instante);
         if (alcanceBloqueos != null) {
             vigentes = alcanceBloqueos.filtrar(ejecucionId, vigentes);
         }

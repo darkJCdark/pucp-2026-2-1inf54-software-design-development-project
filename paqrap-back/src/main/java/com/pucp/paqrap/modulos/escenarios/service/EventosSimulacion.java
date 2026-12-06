@@ -51,13 +51,18 @@ public class EventosSimulacion {
         this.pedidoRepository = pedidoRepository;
     }
 
+    /** Incluye todos los registros confirmados, incluso los recibidos en pausa o entre dos ticks. */
+    public int contarAveriasRegistradas(long ejecucionId) {
+        return averiaRepository.countByExecutionId(ejecucionId);
+    }
+
     /**
      * Lo que pasó en el intervalo. El inicio y el fin efectivo de una avería son eventos distintos:
      * el primero retira la unidad y el segundo la vuelve a incorporar inmediatamente al siguiente plan.
      */
     public record Resumen(int recargas, List<RoadBlock> bloqueosIniciados, List<Long> bloqueosIniciadosIds,
                           List<RoadBlock> bloqueosTerminados, List<Long> bloqueosTerminadosIds,
-                          List<BreakdownEvent> averias, List<Long> averiasIds,
+                          List<BreakdownEvent> averias,
                           List<BreakdownEvent> averiasTerminadas, List<Long> averiasTerminadasIds,
                           List<String> pedidosLlegadosIds) {
         public Resumen {
@@ -66,7 +71,6 @@ public class EventosSimulacion {
             bloqueosTerminados = List.copyOf(bloqueosTerminados);
             bloqueosTerminadosIds = List.copyOf(bloqueosTerminadosIds);
             averias = List.copyOf(averias);
-            averiasIds = List.copyOf(averiasIds);
             averiasTerminadas = List.copyOf(averiasTerminadas);
             averiasTerminadasIds = List.copyOf(averiasTerminadasIds);
             pedidosLlegadosIds = List.copyOf(pedidosLlegadosIds);
@@ -75,9 +79,6 @@ public class EventosSimulacion {
             }
             if (bloqueosTerminados.size() != bloqueosTerminadosIds.size()) {
                 throw new IllegalArgumentException("Cada bloqueo terminado debe conservar su identificador");
-            }
-            if (averias.size() != averiasIds.size()) {
-                throw new IllegalArgumentException("Cada avería debe conservar su identificador");
             }
             if (averiasTerminadas.size() != averiasTerminadasIds.size()) {
                 throw new IllegalArgumentException("Cada avería terminada debe conservar su identificador");
@@ -137,7 +138,6 @@ public class EventosSimulacion {
         return new Resumen(recargas, bloqueos,
                 bloqueosEntidades.stream().map(RoadBlockEntity::getRoadBlockId).toList(), bloqueosTerminados,
                 bloqueosTerminadosEntidades.stream().map(RoadBlockEntity::getRoadBlockId).toList(), averias,
-                averiasEntidades.stream().map(BreakdownEventEntity::getBreakdownId).toList(), averiasTerminadas,
-                averiasTerminadasEntidades.stream().map(BreakdownEventEntity::getBreakdownId).toList(), pedidos);
+                averiasTerminadas, averiasTerminadasEntidades.stream().map(BreakdownEventEntity::getBreakdownId).toList(), pedidos);
     }
 }

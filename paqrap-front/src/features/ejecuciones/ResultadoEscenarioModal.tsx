@@ -12,6 +12,7 @@ import {
 
 import type { ResultadoEscenarioResponseDto } from "@/api/resultados.dto";
 import { mensajeDeError } from "@/lib/api-error";
+import { ReportePlanConfirmado } from "./ReportePlanConfirmado";
 import { resultadosService } from "@/services/resultados.service";
 
 interface Props {
@@ -139,10 +140,12 @@ export function ResultadoEscenarioModal({ ejecucionId, onCerrar }: Props) {
               </div>
 
               <div className="mt-5 grid gap-3 md:grid-cols-3">
-                <Dato label="Averías" value={String(resultado.breakdownCount)} />
+                <Dato label="Averías registradas" value={String(resultado.breakdownCount)} />
                 <Dato label="Bloqueos" value={String(resultado.roadBlockCount)} />
                 <Dato label="Colapso" value={resultado.colapsoEn ? formatearFecha(resultado.colapsoEn) : "No detectado"} />
               </div>
+
+              <ReportePlanConfirmado key={resultado.executionId} ejecucionId={resultado.executionId} />
 
               {resultado.undeliveredOrders > 0 && (
                 <div className="mt-5 flex gap-3 rounded-md border border-amber-800 bg-amber-950/25 p-3 text-sm text-amber-200">

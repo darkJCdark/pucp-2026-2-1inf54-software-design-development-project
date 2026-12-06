@@ -3,6 +3,7 @@ package com.pucp.paqrap.modulos.escenarios.controller;
 import com.pucp.paqrap.comun.api.PaginaResponse;
 import com.pucp.paqrap.modulos.escenarios.dto.CrearEscenarioRequest;
 import com.pucp.paqrap.modulos.escenarios.dto.EscenarioResponse;
+import com.pucp.paqrap.modulos.escenarios.dto.EntregasCuatroHoras;
 import com.pucp.paqrap.modulos.escenarios.dto.ResultadoEscenarioResponse;
 import com.pucp.paqrap.modulos.escenarios.service.EscenarioService;
 import com.pucp.paqrap.modulos.escenarios.service.FlotaEjecucion;
@@ -61,6 +62,11 @@ public class EscenarioController {
     @GetMapping("/{id}")
     public EscenarioResponse obtener(@PathVariable long id) {
         return escenarioService.obtener(id);
+    }
+
+    @GetMapping("/{id}/entregas-4h")
+    public EntregasCuatroHoras entregasCuatroHoras(@PathVariable long id) {
+        return escenarioService.entregasCuatroHoras(id);
     }
 
     /** Resultado final persistido de una ejecución, disponible solo cuando existe su consolidado. */

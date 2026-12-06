@@ -8,6 +8,7 @@ import com.pucp.paqrap.modulos.almacenes.persistence.WarehouseKind;
 import com.pucp.paqrap.modulos.almacenes.repository.InventoryMovementRepository;
 import com.pucp.paqrap.modulos.almacenes.repository.WarehouseRepository;
 import com.pucp.paqrap.modulos.escenarios.entity.ScenarioStatus;
+import com.pucp.paqrap.modulos.escenarios.entity.ScenarioType;
 import com.pucp.paqrap.modulos.escenarios.repository.ScenarioExecutionRepository;
 import com.pucp.paqrap.modulos.escenarios.repository.ScenarioResultRepository;
 import com.pucp.paqrap.modulos.escenarios.persistence.ScenarioResultEntity;
@@ -59,11 +60,13 @@ import java.util.List;
 import java.util.Set;
 import java.util.Map;
 
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -156,13 +159,54 @@ class ReplanificacionFlujoApiTest {
     }
 
     private long iniciarCincoDias() throws Exception {
+        return iniciarSimulacion(ScenarioType.FIVE_DAY);
+    }
+
+    private long iniciarSimulacion(ScenarioType tipo) throws Exception {
         // J1 (semana 12): 5D y Colapso exigen pedidos cargados en el mes de inicio.
         CoberturaDePrueba.cubrirMes(pedidoRepository, YearMonth.of(2026, 1));
         String respuesta = mvc.perform(post("/api/escenarios").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"tipo\": \"FIVE_DAY\", \"inicioSimulado\": \"" + INICIO + "\"}"))
+                        .content("{\"tipo\": \"" + tipo + "\", \"inicioSimulado\": \"" + INICIO + "\"}"))
+                .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         CoberturaDePrueba.quitarMarcador(pedidoRepository, YearMonth.of(2026, 1));
         long id = ((Number) JsonPath.read(respuesta, "$.id")).longValue();
+        mvc.perform(post("/api/escenarios/" + id + "/iniciar")).andExpect(status().isOk());
+        return id;
+    }
+
+    @Test
+    void diaADiaUsaElCalendarioDeLimaAlPlanificarYMuestraLaRecuperacion() throws Exception {
+        ZoneId lima = ZoneId.of("America/Lima");
+        var dia = reloj.instant().atZone(lima).toLocalDate();
+        Instant manana = dia.plusDays(1).atStartOfDay(lima).toInstant();
+        mvc.perform(post("/api/flota/mantenimientos").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"vehiculoId\":\"TA01\",\"fecha\":\"" + dia + "\"}"))
+                .andExpect(status().isCreated());
+        try {
+            pedido("P-MANT", 30, 14, 2, reloj.instant());
+            long id = iniciarDiaADia();
+
+            assertNotEquals("TA01", vehiculoQueEntrega(replanificacion(id), "P-MANT"));
+            mvc.perform(get("/api/monitoreo/" + id))
+                    .andExpect(jsonPath("$.vehiculos[?(@.id=='TA01')].motivoDetencion").value("MANTENIMIENTO"))
+                    .andExpect(jsonPath("$.vehiculos[?(@.id=='TA01')].detenidoHasta").value(manana.toString()));
+
+            avanzar(Duration.between(reloj.instant(), manana));
+            mvc.perform(get("/api/monitoreo/" + id))
+                    .andExpect(jsonPath("$.vehiculos[?(@.id=='TA01')].motivoDetencion").value((Object) null));
+            List<String> noDisponibles = leer(replanificacion(id), "$.vehiculosNoDisponibles");
+            assertFalse(noDisponibles.contains("TA01"));
+        } finally {
+            mvc.perform(delete("/api/flota/mantenimientos/TA01/" + dia)).andExpect(status().isNoContent());
+        }
+    }
+
+    private long iniciarDiaADia() throws Exception {
+        String creada = mvc.perform(post("/api/escenarios").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tipo\":\"DAY_TO_DAY\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        long id = ((Number) JsonPath.read(creada, "$.id")).longValue();
         mvc.perform(post("/api/escenarios/" + id + "/iniciar")).andExpect(status().isOk());
         return id;
     }
@@ -393,6 +437,8 @@ class ReplanificacionFlujoApiTest {
         // El salto final llega al límite de cinco días; no introduce un ciclo SA adicional.
         avanzar(Duration.ofMinutes(45));
 
+        comprobarReporteFinal(id, ScenarioType.FIVE_DAY, ScenarioStatus.COMPLETED,
+                planesTrasReplanificacion.getLast().getPlanId(), "P2");
         assertEquals(ScenarioStatus.COMPLETED, estado(id));
         assertEquals(1, resultadoRepository.count());
         ScenarioResultEntity resultado = resultadoRepository.findById(id).orElseThrow();
@@ -408,6 +454,57 @@ class ReplanificacionFlujoApiTest {
         assertEquals(replanificacionesObservadas, resultado.getReplanningCount());
         assertEquals(0, resultado.getBreakdownCount());
         assertEquals(0, resultado.getRoadBlockCount());
+    }
+
+    @Test
+    void alCerrarDiaADiaSeReportaLaUltimaPlanificacionDelOperador() throws Exception {
+        Instant inicio = reloj.instant();
+        pedido("OP-1", 29, 14, 3, inicio);
+        pedido("OP-2", 32, 15, 2, inicio.plusSeconds(60));
+        long id = iniciarDiaADia();
+        avanzar(Duration.ofMinutes(1));
+        var planes = planRepository.findByExecutionExecutionIdOrderByPlanIdAsc(id);
+        assertTrue(planes.size() >= 2, "el segundo pedido debe generar un plan nuevo");
+        mvc.perform(post("/api/escenarios/" + id + "/detener")).andExpect(status().isOk());
+
+        comprobarReporteFinal(id, ScenarioType.DAY_TO_DAY, ScenarioStatus.STOPPED,
+                planes.getLast().getPlanId(), "OP-2");
+    }
+
+    @Test
+    void elPrimerPlazoVencidoConservaElReporteDelUltimoPlanConfirmado() throws Exception {
+        pedido("COL-1", 29, 14, 3, INICIO);
+        pedido("COL-2", 32, 15, 2, INICIO.plus(Duration.ofMinutes(20)));
+        // Este pedido aparecerá y vencerá entre los dos ticks, después del último plan estable.
+        pedido("COL-VENCE", 34, 15, 1, INICIO.plus(Duration.ofHours(1)));
+        long id = iniciarSimulacion(ScenarioType.COLLAPSE);
+        avanzar(Duration.ofSeconds(1)); // x1440 = 24 minutos
+        var planes = planRepository.findByExecutionExecutionIdOrderByPlanIdAsc(id);
+        assertTrue(planes.size() >= 2, "el segundo pedido debe generar un plan nuevo");
+        avanzar(Duration.ofMinutes(2)); // Después de las 36 horas de plazo de COL-VENCE.
+
+        comprobarReporteFinal(id, ScenarioType.COLLAPSE, ScenarioStatus.COLLAPSED,
+                planes.getLast().getPlanId(), "COL-2");
+        mvc.perform(get("/api/escenarios/" + id + "/resultado"))
+                .andExpect(jsonPath("$.colapsoEn").value(INICIO.plus(Duration.ofHours(37)).toString()));
+    }
+
+    private void comprobarReporteFinal(long id, ScenarioType tipo, ScenarioStatus estadoFinal,
+                                       long planEsperado, String pedido) throws Exception {
+        mvc.perform(get("/api/escenarios/" + id + "/resultado"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.executionId").value(id))
+                .andExpect(jsonPath("$.tipo").value(tipo.name()))
+                .andExpect(jsonPath("$.estado").value(estadoFinal.name()));
+        mvc.perform(get("/api/planificacion/" + id + "/plan-confirmado"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.planId").value(planEsperado))
+                .andExpect(jsonPath("$.factible").isBoolean())
+                .andExpect(jsonPath("$.costo").isNumber())
+                .andExpect(jsonPath("$.distanciaKm").isNumber())
+                .andExpect(jsonPath("$.rutas[0].vehiculoId").isNotEmpty())
+                .andExpect(jsonPath("$.rutas[0].salida").isNotEmpty())
+                .andExpect(jsonPath("$.rutas[*].paradas[*].pedidoId", hasItem(pedido)));
     }
 
     private List<SnapshotRuta> snapshotRutas(long planId) {

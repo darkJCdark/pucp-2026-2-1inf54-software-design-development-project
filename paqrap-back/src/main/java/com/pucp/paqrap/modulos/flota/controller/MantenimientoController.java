@@ -17,6 +17,12 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
+import java.io.IOException;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.multipart.MultipartFile;
+import com.pucp.paqrap.modulos.flota.service.ArchivoMantenimientos;
+import com.pucp.paqrap.modulos.flota.dto.CargaMantenimientosResponse;
 import java.util.List;
 
 @RestController
@@ -41,6 +47,11 @@ public class MantenimientoController {
     @ResponseStatus(HttpStatus.CREATED)
     public MantenimientoResponse programar(@Valid @RequestBody MantenimientoRequest request) {
         return mantenimientoService.programar(request);
+    }
+
+    @PostMapping(path = "/carga", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public CargaMantenimientosResponse cargar(@RequestPart("archivo") MultipartFile archivo) throws IOException {
+        return mantenimientoService.importar(ArchivoMantenimientos.leer(archivo.getInputStream()));
     }
 
     @DeleteMapping("/{vehiculoId}/{fecha}")

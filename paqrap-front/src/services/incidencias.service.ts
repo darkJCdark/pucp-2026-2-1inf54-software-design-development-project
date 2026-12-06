@@ -1,6 +1,7 @@
 import type {
   AveriaResponseDto,
   RegistrarAveriaRequestDto,
+  TipoAveriaBackend,
 } from "@/api/incidencias.dto";
 
 import {
@@ -8,11 +9,11 @@ import {
 } from "@/services/api";
 
 export const incidenciasService = {
-  obtenerConfiguracionMenor(): Promise<{ duracionMinutos: number }> {
-    return apiRequest("/api/incidencias/averias/configuracion/MINOR");
+  obtenerConfiguracion(tipo: TipoAveriaBackend): Promise<{ duracionMinutos: number }> {
+    return apiRequest(`/api/incidencias/averias/configuracion/${tipo}`);
   },
-  actualizarConfiguracionMenor(duracionMinutos: number): Promise<{ duracionMinutos: number }> {
-    return apiRequest("/api/incidencias/averias/configuracion/MINOR", {
+  actualizarConfiguracion(tipo: TipoAveriaBackend, duracionMinutos: number): Promise<{ duracionMinutos: number }> {
+    return apiRequest(`/api/incidencias/averias/configuracion/${tipo}`, {
       method: "PUT", body: JSON.stringify({ duracionMinutos }),
     });
   },

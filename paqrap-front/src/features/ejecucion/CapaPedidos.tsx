@@ -12,6 +12,8 @@ import {
     Shape,
 } from "react-konva";
 
+import { ESTILOS_PEDIDO, ORDEN_PEDIDOS_MAPA, type CategoriaPedidoMapa } from "./pedidosMapa";
+
 import type {
     PedidoOperacion,
 } from "./ejecucion.types";
@@ -71,110 +73,15 @@ const FORMATEADOR_FECHA =
         },
     );
 
-type CategoriaPedido =
-    | "SIN_DETALLE"
-    | "VENCIDO"
-    | "PENDIENTE"
-    | "ASIGNADO"
-    | "EN_TRANSITO"
-    | "ENTREGADO";
-
-interface EstiloPedido {
-    fill:
-    string;
-
-    opacity:
-    number;
-}
-
-const ESTILOS_PEDIDO:
-    Record<
-        CategoriaPedido,
-        EstiloPedido
-    > = {
-    SIN_DETALLE: {
-        fill:
-            "#64748b",
-
-        opacity:
-            0.6,
-    },
-
-    VENCIDO: {
-        fill:
-            "#dc2626",
-
-        opacity:
-            0.95,
-    },
-
-    PENDIENTE: {
-        fill:
-            "#8b5cf6",
-
-        opacity:
-            0.95,
-    },
-
-    ASIGNADO: {
-        fill:
-            "#2563eb",
-
-        opacity:
-            0.95,
-    },
-
-    EN_TRANSITO: {
-        fill:
-            "#f97316",
-
-        opacity:
-            0.95,
-    },
-
-    ENTREGADO: {
-        fill:
-            "#0891B2",
-
-        opacity:
-            0.75,
-    },
-};
-
-/*
- * Orden de pintura.
- *
- * Vencidos quedan al final para ser más
- * visibles cuando existen puntos superpuestos.
- */
-const ORDEN_CATEGORIAS:
-    CategoriaPedido[] = [
-        "SIN_DETALLE",
-        "ENTREGADO",
-        "PENDIENTE",
-        "ASIGNADO",
-        "EN_TRANSITO",
-        "VENCIDO",
-    ];
-
-/*
- * =========================================================
- * TIPOS
- * =========================================================
- */
-
 interface CapaPedidosProps {
     pedidos:
     PedidoOperacion[];
 
-    visible:
-    boolean;
+    categoriasVisibles: ReadonlyMap<string, CategoriaPedidoMapa>;
 
     seleccionPedidoId:
     string | null;
 
-    instanteReferenciaMs:
-    number;
 
     viewport: {
         minX:
@@ -239,8 +146,6 @@ interface PedidoBase {
     py:
     number;
 
-    vencimientoMs:
-    number;
 
     lineasTooltip:
     string[];
@@ -249,12 +154,12 @@ interface PedidoBase {
 interface PedidoVisual
     extends PedidoBase {
     categoria:
-    CategoriaPedido;
+    CategoriaPedidoMapa;
 }
 
 interface LotePedidos {
     categoria:
-    CategoriaPedido;
+    CategoriaPedidoMapa;
 
     pedidos:
     PedidoVisual[];
@@ -281,9 +186,8 @@ interface LotePedidos {
 
 function CapaPedidosBase({
     pedidos,
-    visible,
+    categoriasVisibles,
     seleccionPedidoId,
-    instanteReferenciaMs,
     viewport,
     convertirX,
     convertirY,
@@ -325,11 +229,6 @@ function CapaPedidosBase({
                                 pedido.y,
                             ),
 
-                        vencimientoMs:
-                            new Date(
-                                pedido.vence,
-                            ).getTime(),
-
                         lineasTooltip: [
                             `Cliente: ${pedido.clienteId}`,
 
@@ -338,10 +237,6 @@ function CapaPedidosBase({
                             `Paquetes: ${pedido.cantidad}`,
 
                             `Plazo: ${pedido.plazoHoras} h`,
-
-                            pedido.estado === "SIN_DETALLE"
-                                ? "Sin detalle"
-                                : `Estado: ${pedido.estado}`,
 
                             `Vence: ${FORMATEADOR_FECHA.format(
                                 new Date(
@@ -368,30 +263,20 @@ function CapaPedidosBase({
      * - cambia un pedido;
      * - cambia el instante utilizado para vencimientos.
      */
-    const pedidosVisuales =
-        useMemo<
-            PedidoVisual[]
-        >(
-            () =>
-                pedidosBase.map(
-                    (
-                        base,
-                    ) => ({
-                        ...base,
-
-                        categoria:
-                            obtenerCategoriaPedido(
-                                base.pedido,
-                                base.vencimientoMs,
-                                instanteReferenciaMs,
-                            ),
-                    }),
-                ),
-            [
-                pedidosBase,
-                instanteReferenciaMs,
-            ],
-        );
+    // El mismo conjunto alimenta el dibujo, la detección de clics y las paradas de entrega.
+    const pedidosVisuales = useMemo(() => {
+        const visibles: PedidoVisual[] = [];
+        for (const base of pedidosBase) {
+            const categoria = categoriasVisibles.get(base.pedido.id);
+            if (categoria) {
+                visibles.push({ ...base, categoria, lineasTooltip: [
+                    `Estado: ${ESTILOS_PEDIDO[categoria].etiqueta}`,
+                    ...base.lineasTooltip,
+                ] });
+            }
+        }
+        return visibles;
+    }, [pedidosBase, categoriasVisibles]);
 
     /*
  * =========================================================
@@ -489,13 +374,13 @@ function CapaPedidosBase({
             () => {
                 const agrupados =
                     new Map<
-                        CategoriaPedido,
+                        CategoriaPedidoMapa,
                         PedidoVisual[]
                     >();
 
                 for (
                     const categoria of
-                    ORDEN_CATEGORIAS
+                    ORDEN_PEDIDOS_MAPA
                 ) {
                     agrupados.set(
                         categoria,
@@ -516,7 +401,7 @@ function CapaPedidosBase({
                         );
                 }
 
-                return ORDEN_CATEGORIAS.map(
+                return ORDEN_PEDIDOS_MAPA.map(
                     (
                         categoria,
                     ) => {
@@ -606,7 +491,7 @@ function CapaPedidosBase({
         ) +
         20;
 
-    if (!visible) {
+    if (categoriasVisibles.size === 0) {
         return null;
     }
 
@@ -1135,56 +1020,4 @@ function obtenerPedidoDesdeEvento(
         puntoLocal.x,
         puntoLocal.y,
     );
-}
-
-/*
- * =========================================================
- * ESTADO VISUAL
- * =========================================================
- */
-
-function obtenerCategoriaPedido(
-    pedido:
-        PedidoOperacion,
-
-    vencimientoMs:
-        number,
-
-    instanteMs:
-        number,
-): CategoriaPedido {
-    if (
-        pedido.estado ===
-        "SIN_DETALLE"
-    ) {
-        return "SIN_DETALLE";
-    }
-
-    if (
-        pedido.estado !==
-        "ENTREGADO" &&
-        Number.isFinite(
-            vencimientoMs,
-        ) &&
-        vencimientoMs <
-        instanteMs
-    ) {
-        return "VENCIDO";
-    }
-
-    switch (
-    pedido.estado
-    ) {
-        case "ENTREGADO":
-            return "ENTREGADO";
-
-        case "EN_TRANSITO":
-            return "EN_TRANSITO";
-
-        case "ASIGNADO":
-            return "ASIGNADO";
-
-        case "PENDIENTE":
-            return "PENDIENTE";
-    }
 }

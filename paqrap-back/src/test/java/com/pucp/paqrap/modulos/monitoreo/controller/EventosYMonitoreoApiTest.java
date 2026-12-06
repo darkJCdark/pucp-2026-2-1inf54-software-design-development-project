@@ -295,6 +295,50 @@ class EventosYMonitoreoApiTest {
         assertEquals(3, planificador.solicitudes.size(), "el fin de la avería no debe procesarse dos veces");
     }
 
+    @Test
+    void cuentaLasAveriasConfirmadasPorEjecucionInclusoSiUnaYaTerminoYLaOtraSeRegistroEnPausa() throws Exception {
+        long sim = iniciarCincoDias();
+        String operacionJson = mvc.perform(post("/api/escenarios").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tipo\":\"DAY_TO_DAY\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        long dia = ((Number) JsonPath.read(operacionJson, "$.id")).longValue();
+        mvc.perform(post("/api/escenarios/" + dia + "/iniciar")).andExpect(status().isOk());
+
+        // La API acepta dos incidencias distintas para la misma unidad si la primera ya se reparó.
+        // En la operación paralela se admite una avería propia de ese mismo vehículo.
+        registrarMenor(sim).andExpect(status().isCreated());
+        registrarMenor(sim).andExpect(status().isConflict());
+        registrarMenor(dia).andExpect(status().isCreated());
+        reloj.avanzar(Duration.ofSeconds(60)); // 2 h 40 min simulados: terminó la primera reparación.
+        motor.tick();
+        mvc.perform(get("/api/monitoreo/" + sim))
+                .andExpect(jsonPath("$.averiasRegistradas").value(1))
+                .andExpect(jsonPath("$.averiasActivas", hasSize(0)));
+
+        mvc.perform(post("/api/escenarios/" + sim + "/pausar")).andExpect(status().isOk());
+        registrarMenor(sim).andExpect(status().isCreated());
+        mvc.perform(get("/api/monitoreo/" + sim))
+                .andExpect(jsonPath("$.averiasRegistradas").value(2))
+                .andExpect(jsonPath("$.averiasActivas", hasSize(1)));
+        mvc.perform(get("/api/monitoreo/" + dia))
+                .andExpect(jsonPath("$.averiasRegistradas").value(1));
+
+        // Se detiene sin otro tick: el número del resultado sale de los registros confirmados.
+        mvc.perform(post("/api/escenarios/" + sim + "/detener")).andExpect(status().isOk());
+        mvc.perform(get("/api/escenarios/" + sim + "/resultado"))
+                .andExpect(jsonPath("$.breakdownCount").value(2));
+        String csv = mvc.perform(get("/api/escenarios/" + sim + "/resultado/csv"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String[] filas = csv.split("\\R");
+        int columna = List.of(filas[0].split(";")).indexOf("breakdownCount");
+        assertEquals("2", filas[1].split(";")[columna]);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions registrarMenor(long id) throws Exception {
+        return mvc.perform(post("/api/incidencias/averias").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"vehiculoId\":\"TA01\",\"tipo\":\"MINOR\",\"ejecucionId\":" + id + "}"));
+    }
+
     /** Una avería registrada con un instante que el reloj ya pasó replanifica en el próximo tick. */
     @Test
     void unaAveriaRegistradaConUnInstanteYaPasadoReplanificaEnElProximoTick() throws Exception {

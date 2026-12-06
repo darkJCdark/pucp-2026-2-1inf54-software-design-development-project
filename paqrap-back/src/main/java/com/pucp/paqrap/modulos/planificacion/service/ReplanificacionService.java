@@ -72,7 +72,13 @@ public interface ReplanificacionService {
     /** Eventos que se aplican juntos en una replanificación; cualquiera de las listas puede venir vacía. */
     record Eventos(List<Order> pedidos, List<RoadBlock> bloqueos, List<RoadBlock> bloqueosTerminados,
                    List<BreakdownEvent> averias, List<BreakdownEvent> averiasTerminadas,
-                   List<VehicleType> tiposFlotaActualizados) {
+                   List<VehicleType> tiposFlotaActualizados, boolean horizonteBloqueosCompleto) {
+        public Eventos(List<Order> pedidos, List<RoadBlock> bloqueos, List<RoadBlock> bloqueosTerminados,
+                       List<BreakdownEvent> averias, List<BreakdownEvent> averiasTerminadas,
+                       List<VehicleType> tiposFlotaActualizados) {
+            this(pedidos, bloqueos, bloqueosTerminados, averias, averiasTerminadas, tiposFlotaActualizados, false);
+        }
+
         public static final Eventos NINGUNO = new Eventos(
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
 
@@ -101,7 +107,7 @@ public interface ReplanificacionService {
         }
 
         public boolean vacios() {
-            return pedidos.isEmpty() && bloqueos.isEmpty() && bloqueosTerminados.isEmpty()
+            return !horizonteBloqueosCompleto && pedidos.isEmpty() && bloqueos.isEmpty() && bloqueosTerminados.isEmpty()
                     && averias.isEmpty() && averiasTerminadas.isEmpty();
         }
     }

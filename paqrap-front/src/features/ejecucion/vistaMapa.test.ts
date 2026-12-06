@@ -9,6 +9,8 @@ import {
   calcularVistaAjustada,
   calcularVistaCentrada,
   interpolarVista,
+  factorZoomRueda,
+  vistaConZoom,
   limitarEscala,
   margenesPaneles,
   pantallaAMapa,
@@ -39,19 +41,19 @@ describe("margenesPaneles", () => {
 
   it("usa 430 px a la izquierda con el panel abierto en pantallas anchas", () => {
     const m = margenesPaneles(1920, false, true);
-    expect(m.izquierda).toBe(30 + 430);
+    expect(m.izquierda).toBe(22 + 430);
     expect(m.derecha).toBe(0);
   });
 
-  it("usa 32vw a la izquierda y 30vw a la derecha en pantallas angostas", () => {
+  it("la barra izquierda llega a 430 px y el detalle usa 30vw en pantallas medianas", () => {
     const m = margenesPaneles(1000, true, true);
-    expect(m.izquierda).toBeCloseTo(30 + 320);
+    expect(m.izquierda).toBeCloseTo(22 + 430);
     expect(m.derecha).toBeCloseTo(30 + 300);
   });
 
-  it("respeta los anchos mínimos en pantallas pequeñas", () => {
-    const m = margenesPaneles(800, true, true);
-    expect(m.izquierda).toBe(30 + 300);
+  it("ajusta la barra al ancho real del mapa junto a la navegación en pantallas pequeñas", () => {
+    const m = margenesPaneles(800, true, true, 320);
+    expect(m.izquierda).toBe(22 + 296);
     expect(m.derecha).toBe(30 + 260);
   });
 
@@ -178,5 +180,24 @@ describe("calcularVistaAjustada", () => {
     const vista = calcularVistaAjustada(rect, 900, 600, margenes, 0, 0);
     const centroRectX = (rect.x + rect.ancho / 2) * vista.escala + vista.x;
     expect(centroRectX).toBeCloseTo(450);
+  });
+});
+
+describe("zoom continuo bajo el puntero", () => {
+  it("distingue el gesto fino del grueso y normaliza líneas y páginas", () => {
+    expect(factorZoomRueda(-1, 0, 600)).toBeLessThan(factorZoomRueda(-40, 0, 600));
+    expect(factorZoomRueda(-1, 1, 600)).toBe(factorZoomRueda(-16, 0, 600));
+    expect(factorZoomRueda(1, 2, 180)).toBe(factorZoomRueda(180, 0, 180));
+    expect(factorZoomRueda(0, 0, 600)).toBe(1);
+  });
+  it("conserva el ancla al invertir el gesto y al llegar al máximo", () => {
+    const inicial = { escala: 1, x: 10, y: -30 };
+    const puntero = { x: 300, y: 220 };
+    const destino = vistaConZoom(inicial, puntero, 1.3);
+    expect(pantallaAMapa(puntero, destino)).toEqual(pantallaAMapa(puntero, inicial));
+    expect(vistaConZoom(destino, puntero, 1 / 1.3).escala).toBeCloseTo(1);
+    const limite = vistaConZoom(inicial, puntero, 100);
+    expect(limite.escala).toBe(ESCALA_MAXIMA);
+    expect(vistaConZoom(limite, puntero, 2)).toBe(limite);
   });
 });

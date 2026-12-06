@@ -944,6 +944,31 @@ class ReplanificacionSaServiceTest {
         }
     }
 
+    @Test
+    void recargarElHorizonteQuitaElBloqueoAnteriorSoloAlConfirmar() {
+        servicio.iniciar(EJECUCION, solicitud());
+        Instant ahora = H.plusSeconds(600);
+        RoadBlock viejo = new RoadBlock(H, H.plusSeconds(3600), List.of(new Location(40, 40), new Location(42, 40)));
+        RoadBlock nuevo = new RoadBlock(H, H.plusSeconds(7200), List.of(new Location(10, 10), new Location(10, 12)));
+        servicio.activarBloqueo(EJECUCION, viejo, ahora);
+        RoadBlock anteriorEfectivo = new RoadBlock(ahora, viejo.endsAt(), viejo.nodes());
+        var horizonte = new ReplanificacionService.Eventos(List.of(), List.of(nuevo), List.of(),
+                List.of(), List.of(), List.of(), true);
+        Instant siguiente = ahora.plusSeconds(60);
+        var descartado = servicio.prepararReplanificacion(EJECUCION, horizonte, siguiente);
+        servicio.descartar(descartado);
+        assertEquals(List.of(anteriorEfectivo), servicio.bloqueosVigentes(EJECUCION));
+        servicio.replanificar(EJECUCION, horizonte, siguiente);
+        RoadBlock nuevoEfectivo = new RoadBlock(siguiente, nuevo.endsAt(), nuevo.nodes());
+        assertEquals(List.of(nuevoEfectivo), servicio.bloqueosVigentes(EJECUCION));
+        servicio.replanificar(EJECUCION, horizonte, siguiente.plusSeconds(60));
+        assertEquals(List.of(nuevoEfectivo), servicio.bloqueosVigentes(EJECUCION));
+        var vacio = new ReplanificacionService.Eventos(List.of(), List.of(), List.of(),
+                List.of(), List.of(), List.of(), true);
+        assertEquals(MotivoReplanificacion.BLOQUEO, servicio.replanificar(EJECUCION, vacio, siguiente.plusSeconds(120)).motivo());
+        assertTrue(servicio.bloqueosVigentes(EJECUCION).isEmpty());
+    }
+
     /** El adapter pasa en cada ciclo los bloqueos del horizonte: uno que la ejecución ya conoce no se repite. */
     @Test
     void unBloqueoYaConocidoNoSeVuelveARegistrar() {

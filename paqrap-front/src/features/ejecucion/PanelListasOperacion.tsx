@@ -35,9 +35,6 @@ import {
   ListaAlmacenes,
 } from "./ListaAlmacenes";
 
-import {
-  ListaDistanciasVehiculos,
-} from "./ListaDistanciasVehiculos";
 
 import {
   ListaPedidosEjecucion,
@@ -84,6 +81,7 @@ interface PanelListasOperacionProps {
    * Control opcional desde EjecucionPage (acordeón de la columna
    * izquierda). Sin estas props el panel maneja su propio estado.
    */
+  panelVisible?: boolean;
   abierto?: boolean;
   onCambiarAbierto?: (abierto: boolean) => void;
 }
@@ -96,6 +94,7 @@ export function PanelListasOperacion({
   pedidos,
   seleccion,
   onSeleccionar,
+  panelVisible = true,
   abierto: abiertoControlado,
   onCambiarAbierto,
 }: PanelListasOperacionProps) {
@@ -267,8 +266,7 @@ export function PanelListasOperacion({
           <div className="max-h-[calc(45vh-3rem)] space-y-2 overflow-y-auto p-2 pt-0">
             {pestana ===
               "VEHICULOS" && (
-              <>
-                <ListaVehiculos
+                <ListaVehiculos key={ejecucionId}
                   monitoreo={
                     monitoreo
                   }
@@ -291,30 +289,14 @@ export function PanelListasOperacion({
                     onSeleccionar
                   }
                 />
-
-                <ListaDistanciasVehiculos
-                  monitoreo={
-                    monitoreo
-                  }
-                  plan={
-                    plan
-                  }
-                  seleccionId={
-                    seleccion?.tipo ===
-                      "VEHICULO"
-                      ? seleccion.id
-                      : null
-                  }
-                  onSeleccionar={
-                    onSeleccionar
-                  }
-                />
-              </>
             )}
 
             {pestana ===
               "PEDIDOS" && (
               <ListaPedidosEjecucion
+                ejecucionId={ejecucionId}
+                actualizarVentana={monitoreo.escenario.estado === "RUNNING" || monitoreo.escenario.estado === "PAUSED"}
+                panelVisible={panelVisible}
                 pedidos={
                   pedidos
                 }
@@ -336,6 +318,8 @@ export function PanelListasOperacion({
             {pestana ===
               "ALMACENES" && (
               <ListaAlmacenes
+                pedidos={pedidos}
+                visible={panelVisible}
                 monitoreo={
                   monitoreo
                 }

@@ -37,7 +37,7 @@ export function RegistrarAveriaForm({
   const [duracionMenor, setDuracionMenor] = useState<number | null>(null);
   useEffect(() => {
     let cancelado = false;
-    void incidenciasService.obtenerConfiguracionMenor().then((datos) => {
+    void incidenciasService.obtenerConfiguracion("MINOR").then((datos) => {
       if (!cancelado) setDuracionMenor(datos.duracionMinutos);
     }).catch(() => { /* The backend remains authoritative if the label cannot be loaded. */ });
     return () => { cancelado = true; };

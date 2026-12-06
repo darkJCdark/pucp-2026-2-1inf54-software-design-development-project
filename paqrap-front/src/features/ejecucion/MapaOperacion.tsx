@@ -18,6 +18,7 @@ import {
   X,
   ZoomIn,
   ZoomOut,
+  Warehouse,
 } from "lucide-react";
 
 import type {
@@ -109,12 +110,22 @@ import {
 
 import {
   DURACION_ENFOQUE_MS,
+  factorZoomRueda,
   calcularVistaAjustada,
   calcularVistaCentrada,
   margenesPaneles,
   pantallaAMapa,
 } from "./vistaMapa";
 
+
+import { AyudaFiltro } from "@/components/ui/AyudaFiltro";
+import {
+  categoriasVisiblesMapa, ESTILOS_PEDIDO, FILTRO_PEDIDOS_INICIAL,
+  type CategoriaPedidoMapa, type FiltroEstadosPedido,
+} from "./pedidosMapa";
+import { SIMBOLOS_FLOTA_MAPA } from "./simbolosFlotaMapa";
+
+import { ESTILOS_AVERIA } from "./estilosAveria";
 
 const ANCHO_MAPA = 70;
 const ALTO_MAPA = 50;
@@ -131,6 +142,11 @@ type FiltroMapa =
   | "RUTAS"
   | "BLOQUEOS"
   | "AVERIAS";
+
+const STOCK_ALMACEN = [
+  ["TODOS", "Todos"], ["VACIO", "Vacío"], ["VERDE", "Verde"], ["AMBAR", "Ámbar"],
+  ["ROJO", "Rojo"], ["ILIMITADO", "Ilimitado"],
+] as const;
 
 type NivelSemaforo =
   | "TODOS"
@@ -185,6 +201,7 @@ interface MapaOperacionProps {
 
   seleccionVehiculoId?: string | null;
   seleccionPedidoId?: string | null;
+  rutaProductoId?: string | null;
   seleccionAlmacenId?: string | null;
 
   onSeleccionarVehiculo?: (id: string) => void;
@@ -193,7 +210,7 @@ interface MapaOperacionProps {
 
   /**
    * Botones de acción de la página (registrar pedido/avería, resultado).
-   * Se dibujan en la misma barra superior derecha que el zoom.
+   * Se dibujan en la barra de herramientas inferior, junto al zoom.
    */
   accionesExtra?: ReactNode;
 
@@ -202,6 +219,7 @@ interface MapaOperacionProps {
    * calcular el área libre al ajustar el mapa; no mueve el mapa por sí solo.
    */
   panelIzquierdoAbierto?: boolean;
+  controlesCompactos?: boolean;
 }
 
 
@@ -218,12 +236,14 @@ export function MapaOperacion({
   tiposFlota,
   seleccionVehiculoId = null,
   seleccionPedidoId = null,
+  rutaProductoId = null,
   seleccionAlmacenId = null,
   onSeleccionarVehiculo,
   onSeleccionarPedido,
   onSeleccionarAlmacen,
   accionesExtra,
   panelIzquierdoAbierto = false,
+  controlesCompactos = false,
 }: MapaOperacionProps) {
   const {
     ref: contenedorRef,
@@ -342,7 +362,10 @@ export function MapaOperacion({
     filtroStockAlmacenes,
     setFiltroStockAlmacenes,
   ] =
-    useState<NivelSemaforo>("TODOS");
+    useState<typeof STOCK_ALMACEN[number][0]>("TODOS");
+
+  const [estadosPedido, setEstadosPedido] = useState<FiltroEstadosPedido>(FILTRO_PEDIDOS_INICIAL);
+  const [leyendaMinimizada, setLeyendaMinimizada] = useState(true);
 
   /* Cantidad de filtros que ocultan algo (se muestra en el botón). */
   const filtrosActivos =
@@ -350,7 +373,8 @@ export function MapaOperacion({
       (visible) => !visible,
     ).length +
     (filtroCargaVehiculos !== "TODOS" ? 1 : 0) +
-    (filtroStockAlmacenes !== "TODOS" ? 1 : 0);
+    (filtroStockAlmacenes !== "TODOS" ? 1 : 0) +
+    (filtros.PEDIDOS ? Object.values(estadosPedido).filter((visible) => !visible).length : 0);
 
 
 
@@ -384,20 +408,14 @@ export function MapaOperacion({
 
 
 
-  /*
- * Los vehículos necesitan animación frecuente,
- * pero el estado visual de vencimiento de los
- * pedidos no.
- *
- * Redondeamos al minuto simulado para evitar
- * recalcular todos los pedidos en cada frame.
- */
-  const instantePedidosMs =
-    Math.floor(
-      instanteServidorMs /
-      60_000,
-    ) *
-    60_000;
+  // Solo el instante confirmado por el servidor modifica el vencimiento.
+  // El reloj interpolado de los vehículos no recalcula estos filtros.
+  const categoriasVisibles = useMemo(
+    () => categoriasVisiblesMapa(pedidos, instanteServidorMs, estadosPedido, filtros.PEDIDOS, seleccionPedidoId),
+    [pedidos, instanteServidorMs, estadosPedido, filtros.PEDIDOS, seleccionPedidoId],
+  );
+  const pedidoSeleccionado = seleccionPedidoId ? categoriasVisibles.get(seleccionPedidoId) : undefined;
+  const seleccionFueraDeFiltro = pedidoSeleccionado && (!filtros.PEDIDOS || !estadosPedido[pedidoSeleccionado]);
 
   /*
    * Conversión coordenadas de negocio
@@ -747,6 +765,7 @@ const rutasSinGeometria =
     filtro:
       FiltroMapa,
   ) {
+    setTooltip(null);
     setFiltros(
       (actuales) => ({
         ...actuales,
@@ -934,7 +953,8 @@ const rutasSinGeometria =
             margenesPaneles(
               window.innerWidth,
               true,
-              true,
+              !controlesCompactos && panelIzquierdoAbierto,
+              width,
             ),
             vistaStage.escala,
           ),
@@ -943,6 +963,8 @@ const rutasSinGeometria =
       },
       [
         animarHacia,
+        controlesCompactos,
+        panelIzquierdoAbierto,
         geometria,
         height,
         stageRef,
@@ -1047,7 +1069,8 @@ const rutasSinGeometria =
             margenesPaneles(
               window.innerWidth,
               true,
-              true,
+              !controlesCompactos && panelIzquierdoAbierto,
+              width,
             ),
             stage.scaleX(),
           ),
@@ -1056,6 +1079,8 @@ const rutasSinGeometria =
       },
       [
         animarHacia,
+        controlesCompactos,
+        panelIzquierdoAbierto,
         geometria,
         height,
         pedidos,
@@ -1108,79 +1133,19 @@ const rutasSinGeometria =
 
 
 
- function manejarRueda(
-  event:
-    KonvaEventObject<WheelEvent>,
-) {
-  event.evt.preventDefault();
-
-  const rect =
-    contenedorRef.current
-      ?.getBoundingClientRect();
-
-  if (!rect) {
-    return;
+  function manejarRueda(event: KonvaEventObject<WheelEvent>) {
+    event.evt.preventDefault();
+    const rect = contenedorRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    aplicarZoomCompositor(
+      event.evt.clientX - rect.left,
+      event.evt.clientY - rect.top,
+      factorZoomRueda(event.evt.deltaY, event.evt.deltaMode, rect.height),
+    );
   }
 
-  aplicarZoomCompositor(
-    event.evt.clientX -
-      rect.left,
-
-    event.evt.clientY -
-      rect.top,
-
-    event.evt.deltaY,
-  );
-}
-
-  function aplicarZoom(
-    factor: number,
-  ) {
-    const centro = {
-      x:
-        width / 2,
-
-      y:
-        height / 2,
-    };
-
-    const puntoMapa = {
-      x:
-        (centro.x -
-          vista.x) /
-        vista.escala,
-
-      y:
-        (centro.y -
-          vista.y) /
-        vista.escala,
-    };
-
-    const nuevaEscala =
-      Math.min(
-        3.5,
-        Math.max(
-          0.75,
-
-          vista.escala *
-          factor,
-        ),
-      );
-
-    setVista({
-      escala:
-        nuevaEscala,
-
-      x:
-        centro.x -
-        puntoMapa.x *
-        nuevaEscala,
-
-      y:
-        centro.y -
-        puntoMapa.y *
-        nuevaEscala,
-    });
+  function aplicarZoom(factor: number) {
+    aplicarZoomCompositor(width / 2, height / 2, factor);
   }
 
   /*
@@ -1215,19 +1180,18 @@ const rutasSinGeometria =
         margenesPaneles(
           window.innerWidth,
           hayDetalle,
-          panelIzquierdoAbierto,
+          !controlesCompactos && panelIzquierdoAbierto,
+          width,
         ),
+        controlesCompactos ? 16 : undefined,
+        controlesCompactos ? 16 : 66,
       ),
       DURACION_ENFOQUE_MS,
     );
   }
 
   function reiniciarVista() {
-    setVista({
-      escala: 1,
-      x: 0,
-      y: 0,
-    });
+    animarHacia({ escala: 1, x: 0, y: 0 }, DURACION_ENFOQUE_MS);
   }
 
   return (
@@ -1235,14 +1199,8 @@ const rutasSinGeometria =
       ref={
         contenedorRef
       }
-      className="relative h-full min-h-[720px] overflow-hidden bg-slate-100"
+      className="relative h-full min-h-0 overflow-hidden bg-slate-100"
     >
-      {rutasSinGeometria > 0 && (
-        <div role="status" className="absolute bottom-3 left-3 z-20 max-w-md rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 shadow">
-          {rutasSinGeometria} ruta(s) sin tramos válidos. Se mantiene la posición de monitoreo sin inventar recorridos.
-          Comprueba que el backend esté actualizado e inicia una ejecución nueva.
-        </div>
-      )}
       {width > 0 &&
         height > 0 && (
           <Stage
@@ -1357,6 +1315,7 @@ const rutasSinGeometria =
 
             {/* CAPAS DINÁMICAS */}
             <CapaDinamicaMapa
+              pedidosVisibles={categoriasVisibles}
               vehiculos={
                 vehiculos
               }
@@ -1390,6 +1349,7 @@ const rutasSinGeometria =
                 vehiculoSeleccionadoId
               }
 
+              rutaProductoId={rutaProductoId}
               seleccionPedidoId={
                 seleccionPedidoId
               }
@@ -1463,17 +1423,12 @@ const rutasSinGeometria =
                       pedidos
                     }
 
-                    visible={
-                      filtros.PEDIDOS
-                    }
+                    categoriasVisibles={categoriasVisibles}
 
                     seleccionPedidoId={
                       seleccionPedidoId
                     }
 
-                    instanteReferenciaMs={
-                      instantePedidosMs
-                    }
 
                     convertirX={
                       geometria.x
@@ -1588,23 +1543,28 @@ const rutasSinGeometria =
 
 
 
-      {/* ACCIONES + ZOOM: una sola barra arriba a la derecha */}
-      <div className="absolute right-3 top-3 z-40 flex items-start gap-2">
+      {/* La franja inferior deja libre la barra de estado superior. */}
+      <div className={controlesCompactos ? "hidden" : "pointer-events-none absolute inset-x-3 bottom-3 z-[55] flex flex-col items-start gap-2 min-[900px]:flex-row min-[900px]:items-end min-[900px]:justify-between"}>
+      {rutasSinGeometria > 0 && (
+        <div role="status" className="pointer-events-auto order-first max-w-md rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 shadow">
+          {rutasSinGeometria} ruta(s) sin tramos válidos. Se mantiene la posición de monitoreo sin inventar recorridos.
+        </div>
+      )}
+      <div className="pointer-events-auto relative order-2 flex min-w-0 max-w-full flex-wrap items-end gap-2 min-[900px]:order-1">
       {accionesExtra}
 
       {/*
         * FILTROS: un solo botón que abre un panel desplegable.
-        * Va en la barra superior derecha, junto a las acciones y el zoom.
+        * El desplegable abre hacia arriba para no tapar la barra de acciones.
         */}
-      <div className="relative">
+      <div>
 
         <button
           type="button"
-          onClick={() =>
-            setFiltrosMinimizados(
-              (actual) => !actual,
-            )
-          }
+          onClick={() => {
+            if (filtrosMinimizados) setLeyendaMinimizada(true);
+            setFiltrosMinimizados((actual) => !actual);
+          }}
           aria-expanded={
             !filtrosMinimizados
           }
@@ -1633,7 +1593,7 @@ const rutasSinGeometria =
         </button>
 
         {!filtrosMinimizados && (
-        <div className="absolute right-0 top-full z-50 mt-2 w-[min(340px,calc(100vw-2rem))] rounded-xl border border-slate-700 bg-[#11161d]/97 p-3 shadow-2xl animate-in fade-in slide-in-from-top-1 duration-150">
+        <div className="absolute bottom-full left-0 z-50 mb-2 max-h-[min(54dvh,28rem)] w-[min(340px,100%)] min-w-[min(240px,100%)] overflow-auto rounded-xl border border-slate-700 bg-[#11161d]/97 p-3 shadow-2xl animate-in fade-in slide-in-from-top-1 duration-150">
         <p className="mb-2 text-[10px] font-semibold uppercase text-slate-500">
           Mostrar en el mapa
         </p>
@@ -1646,9 +1606,8 @@ const rutasSinGeometria =
           (filtro) => (
             <button
               type="button"
-              key={
-                filtro
-              }
+              key={filtro}
+              aria-pressed={filtros[filtro]}
               onClick={() =>
                 alternarFiltro(
                   filtro,
@@ -1673,8 +1632,32 @@ const rutasSinGeometria =
         )}
         </div>
 
+        <fieldset disabled={!filtros.PEDIDOS} className="mt-3 border-t border-slate-700 pt-2 disabled:opacity-60">
+          <legend className="pr-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+            Estados de los pedidos <AyudaFiltro etiqueta="estados en el mapa">Marca los estados que quieres ver. Los entregados empiezan ocultos. Seleccionar un pedido en la lista permite ubicarlo aunque su estado esté oculto.</AyudaFiltro>
+          </legend>
+          <div className="grid grid-cols-2 gap-x-2 gap-y-1.5">
+            {(Object.keys(ESTILOS_PEDIDO) as CategoriaPedidoMapa[]).map((categoria) => {
+              const estilo = ESTILOS_PEDIDO[categoria];
+              return (
+                <label key={categoria} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-xs text-slate-200 hover:bg-slate-800">
+                  <input type="checkbox" checked={estadosPedido[categoria]} className="size-3.5 accent-orange-500"
+                    onChange={() => {
+                      setTooltip(null);
+                      setEstadosPedido((actual) => ({ ...actual, [categoria]: !actual[categoria] }));
+                    }} />
+                  <span className="size-2 rounded-full" style={{ backgroundColor: estilo.fill }} aria-hidden="true" />
+                  {estilo.plural}
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+        {seleccionFueraDeFiltro && <p role="status" className="mt-2 rounded bg-slate-800 px-2 py-1.5 text-xs text-slate-200">
+          Pedido {seleccionPedidoId} visible por selección.
+        </p>}
         <p className="mb-2 mt-3 text-[10px] font-semibold uppercase text-slate-500">
-          Semáforo
+          Semáforo <AyudaFiltro etiqueta="semáforo del mapa">Carga filtra las unidades por porcentaje de capacidad ocupada. Stock filtra los almacenes por porcentaje de inventario. Los colores usan los umbrales de configuración.</AyudaFiltro>
         </p>
         <div className="flex flex-wrap gap-2">
         <label className="flex items-center gap-1 rounded-full bg-slate-800/95 px-2 py-1 text-[10px] text-slate-300 shadow-sm">
@@ -1697,25 +1680,17 @@ const rutasSinGeometria =
           </select>
         </label>
 
-        <label className="flex items-center gap-1 rounded-full bg-slate-800/95 px-2 py-1 text-[10px] text-slate-300 shadow-sm">
-          Stock
-          <select
-            value={filtroStockAlmacenes}
-            onChange={(event) =>
-              setFiltroStockAlmacenes(
-                event.target.value as NivelSemaforo,
-              )
-            }
-            className="bg-transparent font-semibold text-white outline-none"
-            aria-label="Filtrar almacenes por semáforo de stock"
-          >
-            <option className="text-black" value="TODOS">Todos</option>
-            <option className="text-black" value="VACIO">Vacío</option>
-            <option className="text-black" value="VERDE">Verde</option>
-            <option className="text-black" value="AMBAR">Ámbar</option>
-            <option className="text-black" value="ROJO">Rojo</option>
-          </select>
-        </label>
+        <div role="group" aria-label="Filtrar almacenes por semáforo de stock"
+          className="flex max-w-full flex-wrap items-center gap-1 text-[11px] text-slate-300">
+          <span className="mr-1">Stock de almacenes</span>
+          {STOCK_ALMACEN.map(([nivel, nombre]) => (
+            <button key={nivel} type="button" aria-pressed={filtroStockAlmacenes === nivel}
+              onClick={() => setFiltroStockAlmacenes(nivel)}
+              className="rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:border-slate-500 aria-pressed:border-orange-400 aria-pressed:text-orange-300">
+              {nombre}
+            </button>
+          ))}
+        </div>
         </div>
         </div>
         )}
@@ -1765,29 +1740,15 @@ const rutasSinGeometria =
       </div>
       </div>
 
-      {/* DETALLE DEL VEHÍCULO */}
-      {!onSeleccionarVehiculo &&
-        visualSeleccionado
-          ?.ruta &&
-        visualSeleccionado
-          .seguimiento && (
-          <PanelVehiculoSeleccionado
-            visual={
-              visualSeleccionado
-            }
-            onCerrar={() =>
-              setVehiculoSeleccionadoId(
-                null,
-              )
-            }
-          />
-        )}
-
       {/* LEYENDA (minimizable) */}
       <VentanaFlotante
-        titulo="LEYENDA"
-        inicialmenteMinimizada
-        className="absolute bottom-5 right-5 z-20 w-[min(220px,40vw)] text-xs text-slate-300"
+        titulo="Leyenda"
+        minimizada={leyendaMinimizada}
+        onCambiarMinimizada={(minimizada) => {
+          if (!minimizada) setFiltrosMinimizados(true);
+          setLeyendaMinimizada(minimizada);
+        }}
+        className="pointer-events-auto order-1 w-[min(205px,100%)] max-w-full self-end text-xs text-slate-300 min-[900px]:order-2"
         classNameCuerpo="p-4 pt-3"
       >
 
@@ -1808,47 +1769,39 @@ const rutasSinGeometria =
 
         <div className="my-2 border-t border-slate-700" />
 
-        <Leyenda
-          color="#EC4899"
-          texto="Automóvil"
-        />
-
-        <Leyenda
-          color="#22c55e"
-          texto="Motocicleta"
-        />
-
-        <Leyenda
-          color="#f59e0b"
-          texto="Bicicleta"
-        />
-
-        <Leyenda
-          color="#8b5cf6"
-          texto="Pedido pendiente"
-        />
-
-        <Leyenda
-          color="#2563eb"
-          texto="Pedido asignado"
-        />
-
-        <Leyenda
-          color="#f97316"
-          texto="Pedido en tránsito"
-        />
-
-        <Leyenda
-          color="#0891B2"
-          texto="Pedido entregado"
-        />
-
-        <Leyenda
-          color="#dc2626"
-          texto="Pedido vencido / incidencia"
-        />
+        <div className="mb-1.5 flex items-center gap-2">
+          <Warehouse className="size-5 rounded border border-blue-400 bg-blue-900 p-0.5 text-white" aria-hidden="true" />
+          Almacén central (ilimitado)
+        </div>
+        <div className="mb-2 flex items-center gap-2">
+          <Warehouse className="size-5 rounded border border-green-600 bg-green-100 p-0.5 text-slate-900" aria-hidden="true" />
+          Almacén intermedio (según stock)
+        </div>
+        {Object.entries(SIMBOLOS_FLOTA_MAPA).map(([tipo, simbolo]) => (
+          <div key={tipo} className="mb-1.5 flex items-center gap-2">
+            <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5 rounded-full bg-white p-0.5">
+              {simbolo.carroceria && <path d={simbolo.carroceria} fill={simbolo.tinta} />}
+              <path d={simbolo.trazo} fill="none" stroke={simbolo.tinta} strokeWidth={tipo === "MOTO" ? 2.35 : 1.95} strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            {simbolo.nombre}
+          </div>
+        ))}
+        <p className="mt-3 mb-1.5 text-[10px] uppercase text-slate-500">Pedidos</p>
+        {(Object.keys(ESTILOS_PEDIDO) as CategoriaPedidoMapa[]).map((categoria) => (
+          <Leyenda key={categoria} color={ESTILOS_PEDIDO[categoria].fill} texto={ESTILOS_PEDIDO[categoria].etiqueta} />
+        ))}
 
         <div className="my-2 border-t border-slate-700" />
+
+        <p className="mb-1.5 text-[10px] uppercase text-slate-500">Averías</p>
+        <div className="mb-2 flex flex-wrap gap-x-3 gap-y-1">
+          {Object.values(ESTILOS_AVERIA).map(({ codigo, color, fondo, nombre }) => (
+            <span key={codigo} className="flex items-center gap-1 text-[11px] text-slate-300">
+              <span className="rounded-full border px-1 text-[9px] font-bold" style={{ color, borderColor: color, backgroundColor: fondo }}>{codigo}</span>
+              {nombre}
+            </span>
+          ))}
+        </div>
 
         <p className="mb-1.5 text-[10px] uppercase text-slate-500">
           Semáforo carga / stock
@@ -1874,6 +1827,25 @@ const rutasSinGeometria =
           texto="Rojo"
         />
       </VentanaFlotante>
+
+      </div>
+      {/* DETALLE DEL VEHÍCULO */}
+      {!onSeleccionarVehiculo &&
+        visualSeleccionado
+          ?.ruta &&
+        visualSeleccionado
+          .seguimiento && (
+          <PanelVehiculoSeleccionado
+            visual={
+              visualSeleccionado
+            }
+            onCerrar={() =>
+              setVehiculoSeleccionadoId(
+                null,
+              )
+            }
+          />
+        )}
 
       {/* TOOLTIP */}
       {tooltip && (

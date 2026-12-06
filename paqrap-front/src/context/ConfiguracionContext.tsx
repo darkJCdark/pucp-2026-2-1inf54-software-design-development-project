@@ -6,13 +6,14 @@ import { claveUmbralesActuales, claveUmbralesEjecucion, extraerUmbrales, guardar
 
 export type ModoConfiguracion = "operacion" | "simulacion";
 interface Borrador {
+  inicioPorArchivo: boolean;
   configuracion: ConfiguracionPlanificador;
   archivosPedidos: File[];
   archivosBloqueos: File[];
 }
 interface BancoConfiguraciones {
   borradores: Record<ModoConfiguracion, Borrador>;
-  actualizar: (modo: ModoConfiguracion, cambios: Partial<ConfiguracionPlanificador>) => void;
+  actualizar: (modo: ModoConfiguracion, cambios: Partial<ConfiguracionPlanificador>, inicioPorArchivo?: boolean) => void;
   archivos: (modo: ModoConfiguracion, tipo: "archivosPedidos" | "archivosBloqueos", archivos: File[]) => void;
 }
 
@@ -38,7 +39,7 @@ function nuevoBorrador(modo: ModoConfiguracion): Borrador {
       ...(leerUmbrales(claveUmbralesActuales) ?? {}),
       escenario: modo === "operacion" ? "DIA_A_DIA" : "SIMULACION_5D",
     },
-    archivosPedidos: [], archivosBloqueos: [],
+    inicioPorArchivo: false, archivosPedidos: [], archivosBloqueos: [],
   };
 }
 
@@ -49,11 +50,11 @@ export function ConfiguracionProvider({ children }: { children: ReactNode }) {
   }));
   const [ultimoModo, setUltimoModo] = useState<ModoConfiguracion>("simulacion");
 
-  const actualizar = useCallback((modo: ModoConfiguracion, cambios: Partial<ConfiguracionPlanificador>) => {
+  const actualizar = useCallback((modo: ModoConfiguracion, cambios: Partial<ConfiguracionPlanificador>, inicioPorArchivo = false) => {
     setUltimoModo(modo);
     setBorradores((actual) => ({
       ...actual,
-      [modo]: { ...actual[modo], configuracion: {
+      [modo]: { ...actual[modo], inicioPorArchivo: cambios.inicioSimulado === undefined ? actual[modo].inicioPorArchivo : inicioPorArchivo, configuracion: {
         ...actual[modo].configuracion, ...cambios,
         // Nunca se transforma la operación diaria en una simulación al navegar.
         escenario: modo === "operacion" ? "DIA_A_DIA"
@@ -95,6 +96,7 @@ export function useConfiguracion() {
     modo,
     ...borrador,
     actualizarConfiguracion,
+    fijarInicioDesdeArchivo: (inicioSimulado: string) => actualizar(modo, { inicioSimulado }, true),
     archivoPedidos: borrador.archivosPedidos[0] ?? null,
     archivoBloqueos: borrador.archivosBloqueos[0] ?? null,
     setArchivoPedidos: (archivo: File | null) => banco.archivos(modo, "archivosPedidos", archivo ? [archivo] : []),

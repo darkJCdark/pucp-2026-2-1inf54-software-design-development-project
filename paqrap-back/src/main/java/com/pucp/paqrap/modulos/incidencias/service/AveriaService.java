@@ -62,8 +62,11 @@ public class AveriaService {
         Instant ocurridaEn = horaDeLaAveria(ejecucionId, request.ocurridaEn());
         Location ubicacion = ubicacionDeLaAveria(ejecucionId, vehiculo, ocurridaEn, request);
 
-        BreakdownEvent evento = new BreakdownEvent(vehiculo.id(), request.tipo(), ocurridaEn, ubicacion,
-                request.tipo() == BreakdownType.MINOR ? configuracion.duracionMenorMinutos() : null);
+        int minutos = configuracion.duracionMinutos(request.tipo());
+        // El valor histórico nulo de las averías 2 y 3 representa la regla original del curso.
+        Integer duracionRegistrada = request.tipo() == BreakdownType.MINOR
+                || minutos != request.tipo().minimumUnavailable().toMinutes() ? minutos : null;
+        BreakdownEvent evento = new BreakdownEvent(vehiculo.id(), request.tipo(), ocurridaEn, ubicacion, duracionRegistrada);
         validarQueNoSeCruceConOtraAveria(ejecucionId, evento);
 
         BreakdownEventEntity guardado = averiaRepository.save(new BreakdownEventEntity(ejecucionId, evento));

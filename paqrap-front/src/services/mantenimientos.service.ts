@@ -1,4 +1,5 @@
 import type {
+  CargaMantenimientosResponseDto,
   MantenimientoRequestDto,
   MantenimientoResponseDto,
 } from "@/api/mantenimientos.dto";
@@ -43,6 +44,12 @@ export const mantenimientosService = {
         suffix ? `?${suffix}` : ""
       }`,
     );
+  },
+
+  cargarArchivo(archivo: File): Promise<CargaMantenimientosResponseDto> {
+    const body = new FormData();
+    body.append("archivo", archivo);
+    return apiRequest<CargaMantenimientosResponseDto>("/api/flota/mantenimientos/carga", { method: "POST", body });
   },
 
   programar(

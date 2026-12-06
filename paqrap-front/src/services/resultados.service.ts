@@ -1,4 +1,4 @@
-import type { ResultadoEscenarioResponseDto } from "@/api/resultados.dto";
+import type { PlanConfirmadoDto, ResultadoEscenarioResponseDto } from "@/api/resultados.dto";
 
 import { apiBlobRequest, apiRequest } from "@/services/api";
 
@@ -7,6 +7,10 @@ export const resultadosService = {
     return apiRequest<ResultadoEscenarioResponseDto>(
       `/api/escenarios/${ejecucionId}/resultado`,
     );
+  },
+
+  planConfirmado(ejecucionId: number, signal?: AbortSignal) {
+    return apiRequest<PlanConfirmadoDto>(`/api/planificacion/${ejecucionId}/plan-confirmado`, { signal });
   },
 
   async descargarCsv(ejecucionId: number) {

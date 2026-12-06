@@ -16,6 +16,8 @@ import type {
   AveriaResponseDto,
 } from "@/api/incidencias.dto";
 
+import { ESTILOS_AVERIA } from "./estilosAveria";
+
 interface CapaAveriasProps {
   averias:
     AveriaResponseDto[];
@@ -58,10 +60,7 @@ function CapaAveriasBase({
     <>
       {averias.map(
         (averia) => {
-          const estilo =
-            estiloAveria(
-              averia.tipo,
-            );
+          const estilo = ESTILOS_AVERIA[averia.tipo];
 
           const titulo =
             `Avería ${estilo.nombre}`;
@@ -72,6 +71,8 @@ function CapaAveriasBase({
             `Tipo: ${estilo.nombre}`,
 
             `Coordenadas: (${averia.x}, ${averia.y})`,
+
+            `Inicio: ${formatearFecha(averia.ocurridaEn)}`,
 
             `Hasta: ${formatearFecha(
               averia.indisponibleHasta,
@@ -184,58 +185,6 @@ export const CapaAverias =
   memo(
     CapaAveriasBase,
   );
-
-function estiloAveria(
-  tipo:
-    AveriaResponseDto["tipo"],
-) {
-  switch (tipo) {
-    case "MINOR":
-      return {
-        nombre:
-          "leve",
-
-        codigo:
-          "L",
-
-        color:
-          "#d97706",
-
-        fondo:
-          "#fffbeb",
-      };
-
-    case "INTERMEDIATE":
-      return {
-        nombre:
-          "intermedia",
-
-        codigo:
-          "I",
-
-        color:
-          "#ea580c",
-
-        fondo:
-          "#fff7ed",
-      };
-
-    case "MAJOR":
-      return {
-        nombre:
-          "grave",
-
-        codigo:
-          "G",
-
-        color:
-          "#dc2626",
-
-        fondo:
-          "#fef2f2",
-      };
-  }
-}
 
 function formatearFecha(
   valor: string,

@@ -42,6 +42,7 @@ import com.pucp.paqrap.modulos.planificacion.dto.ModoOperacion;
 import com.pucp.paqrap.modulos.planificacion.dto.ParadaResponse;
 import com.pucp.paqrap.modulos.planificacion.dto.PlanResponse;
 import com.pucp.paqrap.modulos.planificacion.dto.RutaResponse;
+import com.pucp.paqrap.modulos.planificacion.dto.TramoRutaResponse;
 import com.pucp.paqrap.modulos.planificacion.service.PlanVigente;
 import com.pucp.paqrap.modulos.redvial.entity.Location;
 
@@ -77,6 +78,7 @@ class EjecutorPlanServiceTest {
         }
     }
 
+    @Autowired private EstadoOperativoEscenarios estadoOperativo;
     @Autowired private EjecutorPlanService ejecutor;
     @Autowired private PlanesDePrueba planes;
     @Autowired private OrderRepository pedidoRepository;
@@ -137,12 +139,152 @@ class EjecutorPlanServiceTest {
                 rutas, List.of(), List.of());
     }
 
+    @Test
+    void unDesvioEnLaCalleConservaLosKmYLaSalidaDelAlmacen() {
+        // La posición persistida solo se mueve en las paradas; los tramos sí dan el inicio real de cada ruta.
+        var primera = new RutaResponse("R1", "TA01", "CAR", SALIDA, hora("11:00"), 2, 0,
+                List.of(new ParadaResponse(1, ParadaResponse.ENTREGA, "P1", null, 29, 14, 1,
+                        hora("10:20"), hora("11:00"), 1, 0)), null, null, null,
+                List.of(new TramoRutaResponse(1, 27, 14, 28, 14, SALIDA, hora("10:10")),
+                        new TramoRutaResponse(1, 28, 14, 29, 14, hora("10:10"), hora("10:20"))));
+        planes.planes.put(ejecucion, plan(SALIDA, List.of(primera)));
+        ejecutor.avanzar(ejecucion, SALIDA, hora("10:10"));
+        assertEquals(new OrigenTrayecto("R1", SALIDA, "CENTRAL", SALIDA, 0), ejecutor.origenTrayecto(ejecucion, "TA01"));
+
+        var desvio = new RutaResponse("R2", "TA01", "CAR", hora("10:10"), hora("11:20"), 1, 0,
+                List.of(new ParadaResponse(1, ParadaResponse.ENTREGA, "P1", null, 28, 15, 1,
+                        hora("10:20"), hora("11:20"), 1, 0)), null, null, null,
+                List.of(new TramoRutaResponse(1, 28, 14, 28, 15, hora("10:10"), hora("10:20"))));
+        planes.planes.put(ejecucion, plan(hora("10:10"), List.of(desvio)));
+        ejecutor.avanzar(ejecucion, hora("10:10"), hora("10:11"));
+        assertEquals(new OrigenTrayecto("R2", hora("10:10"), "CENTRAL", SALIDA, 1),
+                ejecutor.origenTrayecto(ejecucion, "TA01"));
+        assertNull(ejecutor.origenTrayecto(-1, "TA01"));
+        assertEquals(1.1, ejecutor.kmRecorridos(ejecucion, "TA01", hora("10:11")), 1.e-9);
+        assertEquals(0.0, ejecutor.kmRecorridos(ejecucion, "TM01", hora("10:11")));
+        assertNull(ejecutor.kmRecorridos(-1, "TA01", hora("10:11")));
+    }
+
     private OrderEntity pedido(String id) {
         return pedidoRepository.findById(id).orElseThrow();
     }
 
     private VehicleEntity vehiculo(String id) {
         return vehiculoRepository.findById(id).orElseThrow();
+    }
+
+    private com.pucp.paqrap.modulos.escenarios.dto.EntregasCuatroHoras ventana(long id, Instant ahora, Instant hasta) {
+        return ejecutor.completarPrevisiones(id, ejecutor.capturarEntregas(id, ahora, hasta));
+    }
+
+    @Test
+    void ventanasUsanEntregasConfirmadasPorParadaYLasConservanAlReplanificar() {
+        planes.planes.put(ejecucion, planConRutaTa01());
+        ejecutor.avanzar(ejecucion, SALIDA, hora("12:00"));
+        var enEntrega = ventana(ejecucion, hora("12:00"), hora("16:00"));
+        assertEquals(List.of(5, 2), enEntrega.entregadas().stream().map(l -> l.paquetes()).toList());
+        assertEquals(List.of(true, false), enEntrega.entregadas().stream().map(l -> l.completa()).toList());
+        assertTrue(enEntrega.previstas().isEmpty(), "La recarga y las paradas alcanzadas no cuentan");
+        planes.planes.put(ejecucion, planReplanificadoEnTm01());
+        ejecutor.avanzar(ejecucion, hora("12:00"), hora("12:30"));
+        var reemplazo = ventana(ejecucion, hora("12:30"), hora("16:30"));
+        assertEquals("TA01", reemplazo.entregadas().get(1).vehiculoId());
+        var fraccion = reemplazo.previstas().stream().filter(l -> l.pedidoId().equals("P2")).findFirst().orElseThrow();
+        assertEquals(2, fraccion.acumuladoPrevio(), "dos paquetes de P2 ya se entregaron con el plan anterior");
+        assertEquals("TM01", fraccion.vehiculoId());
+        assertEquals(1, fraccion.paquetes(), "el plan asignaba 3, pero ya se confirmaron 2 de 3");
+        assertEquals(3, fraccion.totalPedido());
+        assertTrue(fraccion.completa());
+        assertEquals(1, reemplazo.previstas().size(), "P1 ya completo se excluye en el propio servidor");
+        ejecutor.avanzar(ejecucion, hora("12:30"), hora("14:30"));
+        var finalizada = ventana(ejecucion, hora("14:30"), null);
+        assertTrue(finalizada.previstas().isEmpty());
+        assertEquals(List.of(2, 1), finalizada.entregadas().stream().map(l -> l.paquetes()).toList(),
+                "se excluye el borde inferior y solo se acredita lo que quedaba por entregar");
+        assertTrue(finalizada.entregadas().get(1).completa());
+        assertTrue(ventana(-1, SALIDA, null).entregadas().isEmpty());
+        assertEquals(false, ventana(-1, SALIDA, null).detalleDisponible());
+    }
+
+    @Test
+    void entregasPorAlmacenConservanOrigenYDestinoDespuesDeReemplazarElPlan() {
+        RutaResponse ruta = new RutaResponse("SA-TA01", "TA01", "CAR", SALIDA, hora("13:30"), 7, 30, List.of(
+                new ParadaResponse(1, "ENTREGA", "P1", null, 30, 14, 2, hora("10:30"), hora("11:00"), 2, 0),
+                new ParadaResponse(2, "ALMACEN", null, "EAST", 57, 27, 3, hora("11:30"), hora("12:00"), 0, 3),
+                new ParadaResponse(3, "ENTREGA", "P2", null, 30, 18, 3, hora("13:00"), hora("13:30"), 3, 0)),
+                "CENTRAL", 1L, 10L);
+        planes.planes.put(ejecucion, plan(SALIDA, List.of(ruta)));
+        ejecutor.avanzar(ejecucion, INICIO, hora("13:30"));
+        planes.planes.put(ejecucion, plan(hora("13:30"), List.of()));
+        ejecutor.avanzar(ejecucion, hora("13:30"), hora("13:45"));
+        var lotes = ventana(ejecucion, hora("13:45"), null).entregadas();
+        assertEquals(List.of("CENTRAL", "EAST"), lotes.stream().map(l -> l.despacho().almacenId()).toList());
+        assertEquals(hora("12:00"), lotes.get(1).despacho().salida());
+        assertEquals(30, lotes.get(1).despacho().x());
+        assertEquals(18, lotes.get(1).despacho().y());
+    }
+
+    @Test
+    void unaRecargaConExistenciasDeOtroAlmacenNoAtribuyeElLoteAUnOrigenInventado() {
+        vehiculo("TA01").moverA(27, 14, 2);
+        RutaResponse ruta = new RutaResponse("R1", "TA01", "CAR", SALIDA, hora("12:00"), 3, 8, List.of(
+                new ParadaResponse(1, "ALMACEN", null, "EAST", 57, 27, 1, hora("10:30"), hora("11:00"), 2, 3),
+                new ParadaResponse(2, "ENTREGA", "P2", null, 30, 18, 3, hora("11:30"), hora("12:00"), 3, 0)),
+                null, 2L, 11L);
+        planes.planes.put(ejecucion, plan(SALIDA, List.of(ruta)));
+        ejecutor.avanzar(ejecucion, INICIO, hora("12:00"));
+        var lote = ventana(ejecucion, hora("12:00"), null).entregadas().getFirst();
+        assertNull(lote.despacho().almacenId());
+        assertEquals(3, lote.paquetes());
+    }
+
+    @Test
+    void unFaltanteFisicoTrasUnaRecargaRechazadaNoSeAcreditaAlAlmacenAnterior() {
+        RutaResponse ruta = new RutaResponse("R1", "TA01", "CAR", SALIDA, hora("12:00"), 3, 8, List.of(
+                new ParadaResponse(1, "ALMACEN", null, "EAST", 57, 27, 20, hora("10:30"), hora("11:00"), 2, 22),
+                new ParadaResponse(2, "ENTREGA", "P1", null, 30, 18, 5, hora("11:30"), hora("12:00"), 22, 17)),
+                "CENTRAL", 3L, 12L);
+        planes.planes.put(ejecucion, plan(SALIDA, List.of(ruta)));
+        ejecutor.avanzar(ejecucion, INICIO, hora("12:00"));
+        var lote = ventana(ejecucion, hora("12:00"), null).entregadas().getFirst();
+        assertNull(lote.despacho().almacenId());
+        assertEquals(30, lote.despacho().x());
+    }
+
+    @Test
+    void entregaFuturaFraccionadaSeResuelveDesdeElCatalogoDeLaEjecucionSinDatosDelNavegador() {
+        estadoOperativo.iniciar(ejecucion, com.pucp.paqrap.modulos.escenarios.entity.ScenarioType.FIVE_DAY, INICIO);
+        ejecutor.prepararInicio(ejecucion, INICIO);
+        RutaResponse auto = new RutaResponse("Auto", "TA01", "CAR", hora("10:00"), hora("11:30"), 3, 24,
+                List.of(new ParadaResponse(1, "ENTREGA", "P1", null, 30, 14, 2, hora("10:30"), hora("11:30"), 2, 0)));
+        RutaResponse moto = new RutaResponse("Moto", "TM01", "MOTORCYCLE", hora("10:00"), hora("12:00"), 3, 18,
+                List.of(new ParadaResponse(1, "ENTREGA", "P1", null, 30, 14, 3, hora("11:00"), hora("12:00"), 3, 0)));
+        planes.planes.put(ejecucion, plan(INICIO, List.of(moto, auto)));
+        var captura = ejecutor.capturarEntregas(ejecucion, INICIO, hora("12:00"));
+        // Después de la captura, entregan tanto un pedido real como los vehículos de la simulación.
+        // La consulta se refiere a INICIO: debe conservar las dos previsiones originales.
+        pedido("P1").entregar(hora("08:01"));
+        ejecutor.avanzar(ejecucion, INICIO, hora("11:00"));
+        var ventanaOriginal = ejecutor.completarPrevisiones(ejecucion, captura);
+        assertEquals(List.of(2, 3), ventanaOriginal.previstas().stream().map(l -> l.paquetes()).toList());
+        assertEquals(List.of(false, true), ventanaOriginal.previstas().stream().map(l -> l.completa()).toList());
+        assertEquals(List.of(5, 5), ventanaOriginal.previstas().stream().map(l -> l.totalPedido()).toList());
+        assertTrue(ventana(ejecucion, hora("11:00"), hora("15:00")).previstas().isEmpty());
+    }
+
+    @Test
+    void elHorizonteIncluyeElBordeFuturoYExcluyeLasRutasInterrumpidas() {
+        planes.planes.put(ejecucion, planConRutaTa01());
+        ejecutor.avanzar(ejecucion, INICIO, INICIO);
+        var inicial = ventana(ejecucion, INICIO, hora("12:00"));
+        assertEquals(List.of("P1", "P2"), inicial.previstas().stream().map(l -> l.pedidoId()).toList());
+        assertEquals(1, ventana(ejecucion, INICIO, hora("12:00").minusNanos(1)).previstas().size());
+        averiaRepository.save(new BreakdownEventEntity(ejecucion,
+                new BreakdownEvent("TA01", BreakdownType.MINOR, hora("10:15"), new Location(28, 14))));
+        ejecutor.avanzar(ejecucion, INICIO, hora("10:20"));
+        var interrumpida = ventana(ejecucion, hora("10:20"), hora("14:20"));
+        assertTrue(interrumpida.entregadas().isEmpty());
+        assertTrue(interrumpida.previstas().isEmpty());
     }
 
     @Test

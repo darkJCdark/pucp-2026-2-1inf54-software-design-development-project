@@ -34,6 +34,16 @@ export interface VehiculoMonitoreoDto {
   averiadoHasta: string | null;
   motivoDetencion: MotivoDetencionBackend | null;
   detenidoHasta: string | null;
+  origenTrayecto?: OrigenTrayectoDto | null;
+  kmRecorridos?: number | null;
+}
+
+export interface OrigenTrayectoDto {
+  rutaId: string;
+  salidaRuta: string;
+  almacenId: string;
+  salidaAlmacen: string;
+  kmPrevios: number;
 }
 
 export interface AlmacenMonitoreoDto {
@@ -90,6 +100,7 @@ export interface MonitoreoResponseDto {
   almacenes: AlmacenMonitoreoDto[];
   bloqueosVigentes: BloqueoMonitoreoDto[];
   averiasActivas: AveriaResponseDto[];
+  averiasRegistradas: number;
   ejecucion: EjecucionMonitoreoDto;
   colapso: ColapsoMonitoreoDto | null;
   /**

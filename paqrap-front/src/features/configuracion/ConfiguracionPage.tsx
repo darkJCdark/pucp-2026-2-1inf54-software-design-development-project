@@ -35,6 +35,7 @@ import { bloqueosService } from "@/services/bloqueos.service";
 import { flotaService } from "@/services/flota.service";
 import { mensajeDeError } from "@/lib/api-error";
 
+import { CentralConfiguracion } from "./CentralConfiguracion";
 import { OrigenDatos } from "./OrigenDatos";
 import { ParametrosOperacion } from "./ParametrosOperacion";
 import { FlotaConfiguracion } from "./FlotaConfiguracion";
@@ -50,6 +51,7 @@ import {
   periodoLegible,
   periodosBloqueosDiaADia,
   periodosRequeridos,
+  periodosAdmitidos,
 } from "./periodos";
 
 export default function ConfiguracionPage() {
@@ -61,6 +63,8 @@ export default function ConfiguracionPage() {
     actualizarConfiguracion,
     archivosPedidos,
     archivosBloqueos,
+    setArchivosPedidos,
+    setArchivosBloqueos,
   } = useConfiguracion();
 
   const { activas, operacion, simulacion, cargando: verificandoActivo, error: errorActividad, actualizar: actualizarActivas } = useEjecucionesActivas();
@@ -76,6 +80,8 @@ export default function ConfiguracionPage() {
   const [consultandoPeriodos, setConsultandoPeriodos] = useState(true);
   const [configuracionLista, setConfiguracionLista] = useState(false);
   const [recarga, setRecarga] = useState(0);
+  const [capacidades, setCapacidades] = useState<Partial<Record<TipoVehiculoBackend, number>>>({});
+  const [cambiosCapacidad, setCambiosCapacidad] = useState<Partial<Record<TipoVehiculoBackend, string>>>({});
   const usaDatosHistoricos = !esOperacion;
   const mesesRequeridos = periodosRequeridos(configuracion.escenario, configuracion.inicioSimulado);
   const periodosArchivosPedidos = archivosPedidos.map((archivo) => periodoDesdeArchivoVentas(archivo.name));
@@ -97,6 +103,8 @@ export default function ConfiguracionPage() {
         ]);
         if (!vigente) return;
         const porTipo = new Map(tipos.map((tipo) => [tipo.tipo, tipo]));
+        setCapacidades(Object.fromEntries(tipos.map(tipo => [tipo.tipo, tipo.capacidadPaquetes])));
+        setCambiosCapacidad({});
         actualizarConfiguracion({
           autosCantidad: contar(vehiculos, "CAR"), autosVelocidad: porTipo.get("CAR")?.velocidadKmh ?? 40,
           motosCantidad: contar(vehiculos, "MOTORCYCLE"), motosVelocidad: porTipo.get("MOTORCYCLE")?.velocidadKmh ?? 25,
@@ -131,6 +139,11 @@ export default function ConfiguracionPage() {
       configuracion.bicicletasVelocidad <= 0
     ) {
       return "Todas las velocidades deben ser mayores que cero.";
+    }
+
+    if (Object.values(cambiosCapacidad).some(valor =>
+      !/^\d+$/.test(valor) || Number(valor) < 1 || Number(valor) > 65535)) {
+      return "La capacidad por unidad debe ser un entero entre 1 y 65535 paquetes.";
     }
 
     const umbrales = [
@@ -242,9 +255,10 @@ export default function ConfiguracionPage() {
     if (new Set(periodosArchivosPedidos).size !== periodosArchivosPedidos.length) {
       return "No puedes seleccionar dos archivos de pedidos del mismo mes.";
     }
+    const mesesPermitidos = periodosAdmitidos(configuracion.escenario, configuracion.inicioSimulado);
     for (let i = 0; i < archivosPedidos.length; i++) {
-      if (!mesesRequeridos.includes(periodosArchivosPedidos[i]!)) {
-        return `El archivo ${archivosPedidos[i].name} no corresponde a los meses requeridos por el escenario.`;
+      if (!mesesPermitidos.includes(periodosArchivosPedidos[i]!)) {
+        return `El archivo ${archivosPedidos[i].name} queda fuera de los meses de esta simulación (${mesesPermitidos.map(periodoLegible).join(", ")}). Revisa los archivos o la fecha de inicio.`;
       }
     }
 
@@ -258,8 +272,8 @@ export default function ConfiguracionPage() {
       return "No puedes seleccionar dos archivos de bloqueos del mismo mes.";
     }
     for (let i = 0; i < archivosBloqueos.length; i++) {
-      if (!mesesRequeridos.includes(periodosBloqueos[i]!)) {
-        return `El archivo ${archivosBloqueos[i].name} no corresponde a los meses requeridos por el escenario.`;
+      if (!mesesPermitidos.includes(periodosBloqueos[i]!)) {
+        return `El archivo ${archivosBloqueos[i].name} queda fuera de los meses de esta simulación (${mesesPermitidos.map(periodoLegible).join(", ")}). Revisa los archivos o la fecha de inicio.`;
       }
     }
 
@@ -353,7 +367,7 @@ export default function ConfiguracionPage() {
     if (activasActuales.length === 0) {
       etapa = "preparar la flota";
       await reconciliarCantidadFlota();
-      etapa = "actualizar las velocidades";
+      etapa = "actualizar los parámetros de flota";
       await actualizarParametrosFlota();
     }
 
@@ -471,6 +485,14 @@ export default function ConfiguracionPage() {
     setMostrarConfirmacion(
       false,
     );
+
+    // Una nueva ejecución debe seleccionar sus propios meses y bloqueos.
+    // Si una carga o el inicio fallan, el borrador queda intacto para reintentar.
+    setArchivosBloqueos([]);
+    if (!esOperacion) {
+      setArchivosPedidos([]);
+      actualizarConfiguracion({ inicioSimulado: "" });
+    }
 
     // La ejecución ya inició: una falla de refresco no debe presentarse como una falla de inicio.
     void actualizarActivas().catch(() => undefined);
@@ -668,8 +690,8 @@ async function actualizarParametrosFlota() {
         flotaService.actualizarTipo(
           tipo.tipo,
           {
-            capacidadPaquetes:
-              tipo.capacidadPaquetes,
+            capacidadPaquetes: cambiosCapacidad[tipo.tipo] !== undefined
+              ? Number(cambiosCapacidad[tipo.tipo]) : tipo.capacidadPaquetes,
 
             velocidadKmh:
               velocidad[
@@ -804,8 +826,15 @@ async function actualizarParametrosFlota() {
             <OrigenDatos periodosCargados={periodosCargados} mesesRequeridos={mesesRequeridos} mesesFaltantes={mesesFaltantes} consultandoPeriodos={consultandoPeriodos} />
             <section className="min-w-0 space-y-4">
               <ParametrosOperacion />
-              {flotaBloqueada && <div className="flex items-start gap-3 rounded-xl border border-slate-700 bg-[#151b23] px-4 py-3 text-xs leading-5 text-slate-400"><LockKeyhole className="mt-0.5 size-4 shrink-0 text-slate-300" /><div><p className="font-medium text-slate-200">Se reutiliza la flota vigente</p>Las cantidades y velocidades son compartidas. Iniciar en paralelo conserva sus valores para no alterar la ejecución en curso.</div></div>}
-              <fieldset disabled={flotaBloqueada || !configuracionLista} className="min-w-0 disabled:opacity-75"><FlotaConfiguracion bloqueada={flotaBloqueada} /></fieldset>
+              {flotaBloqueada && <div className="flex items-start gap-3 rounded-xl border border-slate-700 bg-[#151b23] px-4 py-3 text-xs leading-5 text-slate-400"><LockKeyhole className="mt-0.5 size-4 shrink-0 text-slate-300" /><div><p className="font-medium text-slate-200">Se reutiliza la flota vigente</p>Las cantidades, capacidades y velocidades son compartidas. Iniciar en paralelo conserva sus valores para no alterar la ejecución en curso.</div></div>}
+              <fieldset disabled={flotaBloqueada || !configuracionLista} className="min-w-0 disabled:opacity-75"><FlotaConfiguracion
+                bloqueada={flotaBloqueada} capacidades={capacidades} cambios={cambiosCapacidad}
+                onCapacidad={(tipo, texto) => setCambiosCapacidad(previos => {
+                  const nuevos = { ...previos, [tipo]: texto };
+                  if (texto !== "" && Number(texto) === capacidades[tipo]) delete nuevos[tipo];
+                  return nuevos;
+                })} /></fieldset>
+              <CentralConfiguracion bloqueada={flotaBloqueada} />
               <SemaforoConfiguracion />
               <AveriaConfiguracion bloqueada={flotaBloqueada} />
             </section>

@@ -12,6 +12,7 @@ import type Konva from "konva";
 
 import {
   interpolarVista,
+  vistaConZoom,
 } from "@/features/ejecucion/vistaMapa";
 
 export interface VistaCompositor {
@@ -68,10 +69,7 @@ export function usePanZoomCompositor({
       PanActivo | null
     >(null);
 
-  const zoomTimerRef =
-    useRef<
-      number | null
-    >(null);
+  const objetivoZoomRef = useRef<VistaCompositor | null>(null);
 
   /*
    * Animación de enfoque (centrar en un vehículo).
@@ -86,6 +84,7 @@ export function usePanZoomCompositor({
   const cancelarAnimacion =
     useCallback(
       () => {
+        objetivoZoomRef.current = null;
         if (
           animacionRef.current !==
           null
@@ -335,110 +334,6 @@ export function usePanZoomCompositor({
     confirmarPreview,
   ]);
 
-  const aplicarZoom =
-    useCallback(
-      (
-        punteroX:
-          number,
-
-        punteroY:
-          number,
-
-        deltaY:
-          number,
-      ) => {
-        cancelarAnimacion();
-
-        const actual =
-          previewActivoRef.current
-            ? vistaPreviewRef.current
-            : vistaConfirmadaRef.current;
-
-        const factor =
-          deltaY > 0
-            ? 0.9
-            : 1.1;
-
-        const nuevaEscala =
-          Math.min(
-            3.5,
-
-            Math.max(
-              0.75,
-
-              actual.escala *
-                factor,
-            ),
-          );
-
-        const puntoMapaX =
-          (
-            punteroX -
-            actual.x
-          ) /
-          actual.escala;
-
-        const puntoMapaY =
-          (
-            punteroY -
-            actual.y
-          ) /
-          actual.escala;
-
-        const siguiente = {
-          escala:
-            nuevaEscala,
-
-          x:
-            punteroX -
-            puntoMapaX *
-              nuevaEscala,
-
-          y:
-            punteroY -
-            puntoMapaY *
-              nuevaEscala,
-        };
-
-        /*
-         * Solo transformación CSS.
-         * Cero redraw de Konva durante la rueda.
-         */
-        aplicarPreview(
-          siguiente,
-        );
-
-        if (
-          zoomTimerRef.current !==
-          null
-        ) {
-          window.clearTimeout(
-            zoomTimerRef.current,
-          );
-        }
-
-        /*
-         * Cuando el usuario deja de hacer zoom,
-         * consolidamos una sola vez.
-         */
-        zoomTimerRef.current =
-          window.setTimeout(
-            () => {
-              confirmarPreview();
-
-              zoomTimerRef.current =
-                null;
-            },
-            120,
-          );
-      },
-      [
-        aplicarPreview,
-        cancelarAnimacion,
-        confirmarPreview,
-      ],
-    );
-
   /*
    * Lleva la cámara a `destino` en `duracionMs` usando la misma
    * vista previa CSS que el zoom con rueda: no se redibuja Konva
@@ -455,24 +350,13 @@ export function usePanZoomCompositor({
       ) => {
         cancelarAnimacion();
 
-        if (
-          zoomTimerRef.current !==
-          null
-        ) {
-          window.clearTimeout(
-            zoomTimerRef.current,
-          );
-
-          zoomTimerRef.current =
-            null;
-        }
-
-        confirmarPreview();
+        const desde = previewActivoRef.current ? vistaPreviewRef.current : vistaConfirmadaRef.current;
 
         if (
           !stageRef.current ||
           duracionMs <= 0
         ) {
+          confirmarPreview();
           vistaConfirmadaRef.current =
             destino;
 
@@ -485,9 +369,6 @@ export function usePanZoomCompositor({
 
           return;
         }
-
-        const desde =
-          vistaConfirmadaRef.current;
 
         const inicio =
           performance.now();
@@ -519,9 +400,8 @@ export function usePanZoomCompositor({
             return;
           }
 
-          animacionRef.current =
-            null;
-
+          animacionRef.current = null;
+          objetivoZoomRef.current = null;
           confirmarPreview();
         };
 
@@ -537,6 +417,17 @@ export function usePanZoomCompositor({
         onConfirmar,
       ],
     );
+
+  // Acumula gestos rápidos sobre su objetivo; Konva confirma una sola vista al final.
+  const aplicarZoom = useCallback((x: number, y: number, factor: number) => {
+    if (factor === 1) return;
+    const base = objetivoZoomRef.current ??
+      (previewActivoRef.current ? vistaPreviewRef.current : vistaConfirmadaRef.current);
+    const destino = vistaConZoom(base, { x, y }, factor);
+    if (destino === base) return;
+    animarHacia(destino, 100);
+    objetivoZoomRef.current = destino;
+  }, [animarHacia]);
 
   return {
     stageRef,

@@ -23,3 +23,25 @@ export interface ResultadoEscenarioResponseDto {
   roadBlockCount: number;
   replanningCount: number;
 }
+
+export interface PlanConfirmadoDto {
+  planId: number;
+  factible: boolean;
+  distanciaKm: number;
+  costo: number;
+  rutas: {
+    id: string;
+    vehiculoId: string;
+    salida: string;
+    distanciaKm: number;
+    paradas: {
+      orden: number;
+      pedidoId: string | null;
+      almacenId: string | null;
+      paquetes: number | null;
+      x: number;
+      y: number;
+      llegada: string | null;
+    }[];
+  }[];
+}

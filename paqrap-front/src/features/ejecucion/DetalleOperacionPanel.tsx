@@ -17,18 +17,23 @@ import type {
 } from "@/api/detalles.dto";
 import type { PedidoDetalleResponseDto } from "@/api/pedidos.dto";
 import { mensajeDeError } from "@/lib/api-error";
+import { RepartoPedido } from "./PanelRepartoPedido";
+import type { ProductoDelPlan } from "./repartoPedido";
+import type { PlanResponseDto } from "@/api/planificacion.dto";
 import { detallesService } from "@/services/detalles.service";
 
 export type SeleccionDetalleOperacion =
   | { tipo: "VEHICULO"; id: string }
-  | { tipo: "PEDIDO"; id: string; origenVehiculo?: { id: string; ejecucionId: number } }
+  | { tipo: "PEDIDO"; id: string; rutaProducto?: ProductoDelPlan; origenVehiculo?: { id: string; ejecucionId: number } }
   | { tipo: "ALMACEN"; id: string };
 
 interface Props {
   seleccion: SeleccionDetalleOperacion | null;
   ejecucionId: number;
   instante: string;
+  plan?: PlanResponseDto | null;
   onCerrar: () => void;
+  onVerEnLista?: () => void;
   onSeleccionar: (seleccion: SeleccionDetalleOperacion) => void;
 }
 
@@ -37,7 +42,7 @@ type RespuestaDetalle =
   | { tipo: "PEDIDO"; data: PedidoDetalleResponseDto }
   | { tipo: "ALMACEN"; data: AlmacenDetalleResponseDto };
 
-export function DetalleOperacionPanel({ seleccion, ejecucionId, instante, onCerrar, onSeleccionar }: Props) {
+export function DetalleOperacionPanel({ seleccion, ejecucionId, instante, plan, onCerrar, onSeleccionar, onVerEnLista }: Props) {
   const [respuesta, setRespuesta] = useState<RespuestaDetalle | null>(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -102,6 +107,10 @@ export function DetalleOperacionPanel({ seleccion, ejecucionId, instante, onCerr
             Detalle operativo
           </p>
           <h3 className="mt-1 truncate font-semibold">{seleccion.id}</h3>
+          {onVerEnLista && seleccion.tipo !== "PEDIDO" && <button type="button" onClick={onVerEnLista}
+            className="mt-1 text-xs text-orange-300 underline focus-visible:outline focus-visible:outline-orange-400">
+            Ver en la lista de {seleccion.tipo === "VEHICULO" ? "unidades" : "almacenes"}
+          </button>}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <button
@@ -133,6 +142,8 @@ export function DetalleOperacionPanel({ seleccion, ejecucionId, instante, onCerr
             <ArrowLeft className="size-3.5" /> Volver a {seleccion.origenVehiculo.id}
           </button>
         )}
+        {seleccion.tipo === "PEDIDO" && plan && <RepartoPedido plan={plan} pedidoId={seleccion.id} producto={seleccion.rutaProducto}
+          onElegir={(rutaProducto) => onSeleccionar({ ...seleccion, rutaProducto })} />}
         {cargando && !respuesta && (
           <div className="flex items-center justify-center py-10 text-sm text-slate-400">
             <Loader2 className="mr-2 size-4 animate-spin" /> Cargando detalle...
@@ -160,6 +171,11 @@ export function DetalleOperacionPanel({ seleccion, ejecucionId, instante, onCerr
   );
 }
 
+const nombresVehiculo = { CAR: "Automóvil", MOTORCYCLE: "Motocicleta", BICYCLE: "Bicicleta" };
+const estadosVehiculo = { AVAILABLE: "Disponible", IN_ROUTE: "En ruta", UNAVAILABLE: "No disponible" };
+const estadosPedido = { REGISTERED: "Registrado", ASSIGNED: "Asignado", IN_TRANSIT: "En tránsito", DELIVERED: "Entregado" };
+const nivelAlmacen = { VERDE: "Verde", AMBAR: "Ámbar", ROJO: "Rojo", VACIO: "Vacío" };
+
 function DetalleVehiculo({ detalle, ejecucionId, onSeleccionar }: {
   detalle: VehiculoDetalleResponseDto;
   ejecucionId: number;
@@ -167,7 +183,7 @@ function DetalleVehiculo({ detalle, ejecucionId, onSeleccionar }: {
 }) {
   return (
     <div className="space-y-4">
-      <ResumenIcono icono={<Truck className="size-5" />} titulo={`${detalle.tipo} · ${detalle.estado}`}>
+      <ResumenIcono icono={<Truck className="size-5" />} titulo={`${nombresVehiculo[detalle.tipo]} · ${estadosVehiculo[detalle.estado]}`}>
         Posición ({detalle.x}, {detalle.y}) · carga {detalle.cargaActual}/{detalle.capacidad}
       </ResumenIcono>
 
@@ -207,7 +223,7 @@ function DetallePedido({ detalle }: { detalle: PedidoDetalleResponseDto }) {
   const pedido = detalle.pedido;
   return (
     <div className="space-y-4">
-      <ResumenIcono icono={<Package className="size-5" />} titulo={`${pedido.estado} · ${pedido.tipoEntrega}`}>
+      <ResumenIcono icono={<Package className="size-5" />} titulo={`${estadosPedido[pedido.estado]} · ${pedido.tipoEntrega === "PRIORITY" ? "Prioritario" : "Regular"}`}>
         Cliente {pedido.clienteId} · {pedido.paquetes} paquetes · ({pedido.x}, {pedido.y})
       </ResumenIcono>
 
@@ -232,7 +248,7 @@ function DetallePedido({ detalle }: { detalle: PedidoDetalleResponseDto }) {
           <div key={`${cambio.estado}-${cambio.ocurridoEn}-${index}`} className="flex gap-2 border-l border-slate-700 pb-3 pl-3 last:pb-0">
             <Clock3 className="mt-0.5 size-3.5 shrink-0 text-sky-400" />
             <div>
-              <p className="text-xs font-medium">{cambio.estado}</p>
+              <p className="text-xs font-medium">{estadosPedido[cambio.estado]}</p>
               <p className="text-[10px] text-slate-500">{formatearFecha(cambio.ocurridoEn)}</p>
               {(cambio.vehiculoId || cambio.almacenId) && (
                 <p className="mt-0.5 text-[10px] text-slate-400">
@@ -252,7 +268,7 @@ function DetallePedido({ detalle }: { detalle: PedidoDetalleResponseDto }) {
 function DetalleAlmacen({ detalle }: { detalle: AlmacenDetalleResponseDto }) {
   return (
     <div className="space-y-4">
-      <ResumenIcono icono={<Warehouse className="size-5" />} titulo={`${detalle.tipo} · ${detalle.nivelAlerta ?? "VERDE"}`}>
+      <ResumenIcono icono={<Warehouse className="size-5" />} titulo={`${detalle.tipo === "CENTRAL" ? "Central" : "Intermedio"} · ${detalle.stock === null ? "Ilimitado" : detalle.nivelAlerta ? nivelAlmacen[detalle.nivelAlerta] : "Sin detalle"}`}>
         Posición ({detalle.x}, {detalle.y})
       </ResumenIcono>
 
@@ -277,7 +293,7 @@ function DetalleAlmacen({ detalle }: { detalle: AlmacenDetalleResponseDto }) {
           detalle.movimientos.slice(-10).reverse().map((movimiento) => (
             <div key={movimiento.id} className="rounded-md bg-slate-800/60 p-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium">{movimiento.tipo}</span>
+                <span className="text-xs font-medium">{movimiento.tipo === "DISPATCH" ? "Despacho" : movimiento.tipo === "RECHARGE" ? "Recarga" : movimiento.tipo}</span>
                 <span className="text-[10px] text-slate-400">{movimiento.cantidad} uds.</span>
               </div>
               <p className="mt-1 text-[10px] text-slate-500">

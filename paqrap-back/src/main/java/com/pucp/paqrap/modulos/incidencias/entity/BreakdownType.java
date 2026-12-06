@@ -27,5 +27,16 @@ public enum BreakdownType {
     }
 
     public Duration minimumUnavailable() { return minimumUnavailable; }
+    public void validarDuracion(int minutos) {
+        int minimo = this == MINOR ? 1 : Math.toIntExact(minimumUnavailable.toMinutes());
+        if (minutos < minimo) {
+            throw new IllegalArgumentException("La duración mínima para este tipo de avería es de " + minimo + " minutos.");
+        }
+        // El final del turno siguiente nunca queda a más de dos turnos de ocho horas.
+        if (this == INTERMEDIATE && minutos > 960) {
+            throw new IllegalArgumentException("La duración intermedia no puede superar los dos turnos (960 minutos).");
+        }
+    }
+
     public Duration maximumRoadsideDuration() { return maximumRoadsideDuration; }
 }

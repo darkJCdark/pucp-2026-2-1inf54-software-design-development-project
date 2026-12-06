@@ -3,6 +3,7 @@ package com.pucp.paqrap.modulos.monitoreo.dto;
 import com.pucp.paqrap.modulos.almacenes.persistence.WarehouseKind;
 import com.pucp.paqrap.modulos.escenarios.dto.EscenarioResponse;
 import com.pucp.paqrap.modulos.escenarios.service.DetectorColapso;
+import com.pucp.paqrap.modulos.escenarios.service.OrigenTrayecto;
 import com.pucp.paqrap.modulos.flota.entity.VehicleType;
 import com.pucp.paqrap.modulos.flota.persistence.VehicleOperationalStatus;
 import com.pucp.paqrap.modulos.incidencias.dto.AveriaResponse;
@@ -20,7 +21,7 @@ import java.util.Map;
  */
 public record MonitoreoResponse(EscenarioResponse escenario, Instant instante, PedidoService.ResumenPedidos pedidos,
                                 List<Vehiculo> vehiculos, List<Almacen> almacenes, List<BloqueoResponse> bloqueosVigentes,
-                                List<AveriaResponse> averiasActivas, Ejecucion ejecucion,
+                                List<AveriaResponse> averiasActivas, int averiasRegistradas, Ejecucion ejecucion,
                                 DetectorColapso.Colapso colapso, List<DetectorColapso.Colapso> alertas) {
 
     public MonitoreoResponse {
@@ -38,7 +39,12 @@ public record MonitoreoResponse(EscenarioResponse escenario, Instant instante, P
 
     /** {@code averiadoHasta} es nulo si el vehículo no tiene una avería en curso. */
     public record Vehiculo(String id, VehicleType tipo, VehicleOperationalStatus estado, int x, int y, int cargaActual,
-                           Instant averiadoHasta, MotivoDetencion motivoDetencion, Instant detenidoHasta) {
+                           Instant averiadoHasta, MotivoDetencion motivoDetencion, Instant detenidoHasta,
+                           OrigenTrayecto origenTrayecto, Double kmRecorridos) {
+        public Vehiculo(String id, VehicleType tipo, VehicleOperationalStatus estado, int x, int y, int cargaActual,
+                        Instant averiadoHasta, MotivoDetencion motivoDetencion, Instant detenidoHasta) {
+            this(id, tipo, estado, x, y, cargaActual, averiadoHasta, motivoDetencion, detenidoHasta, null, null);
+        }
     }
 
     /**

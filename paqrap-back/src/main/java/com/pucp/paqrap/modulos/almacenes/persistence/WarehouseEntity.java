@@ -48,6 +48,11 @@ public class WarehouseEntity {
         this.initialStock = initialStock;
     }
 
+    public void ubicarEn(int x, int y) {
+        this.x = x;
+        this.y = y;
+    }
+
     public Warehouse toDomain() {
         Location location = new Location(x, y);
         return warehouseKind == WarehouseKind.CENTRAL

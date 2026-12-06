@@ -1,5 +1,7 @@
 package com.pucp.paqrap.modulos.flota.service;
 
+import com.pucp.paqrap.modulos.almacenes.persistence.WarehouseKind;
+import com.pucp.paqrap.modulos.almacenes.repository.WarehouseRepository;
 import com.pucp.paqrap.comun.error.RecursoNoEncontradoException;
 import com.pucp.paqrap.comun.error.ReglaNegocioException;
 import com.pucp.paqrap.modulos.escenarios.entity.ScenarioStatus;
@@ -27,12 +29,14 @@ public class FlotaCantidadService {
 
     private static final Set<ScenarioStatus> ESCENARIOS_ACTIVOS = Set.of(ScenarioStatus.RUNNING, ScenarioStatus.PAUSED);
 
+    private final WarehouseRepository almacenes;
     private final VehicleRepository vehiculoRepository;
     private final VehicleTypeParametersRepository tipoRepository;
     private final ScenarioExecutionRepository ejecucionRepository;
 
     public FlotaCantidadService(VehicleRepository vehiculoRepository, VehicleTypeParametersRepository tipoRepository,
-                                ScenarioExecutionRepository ejecucionRepository) {
+                                ScenarioExecutionRepository ejecucionRepository, WarehouseRepository almacenes) {
+        this.almacenes = almacenes;
         this.vehiculoRepository = vehiculoRepository;
         this.tipoRepository = tipoRepository;
         this.ejecucionRepository = ejecucionRepository;
@@ -44,6 +48,7 @@ public class FlotaCantidadService {
         if (!tipoRepository.existsById(tipo)) {
             throw new RecursoNoEncontradoException("Tipo de vehículo", tipo);
         }
+        var central = almacenes.findFirstForUpdateByWarehouseKindOrderByWarehouseIdAsc(WarehouseKind.CENTRAL);
         String codigo = tipo.fleetCode();
         int ultimo = vehiculoRepository.findAll().stream()
                 .map(VehicleEntity::getVehicleId)
@@ -55,7 +60,9 @@ public class FlotaCantidadService {
         if (id.length() > 8) {
             throw new ReglaNegocioException("Se alcanzó el máximo de unidades del tipo " + tipo);
         }
-        VehicleEntity nueva = vehiculoRepository.save(new VehicleEntity(id, tipo, VehicleOperationalStatus.AVAILABLE));
+        VehicleEntity nueva = new VehicleEntity(id, tipo, VehicleOperationalStatus.AVAILABLE);
+        central.ifPresent(almacen -> nueva.moverA(almacen.getX(), almacen.getY(), 0));
+        vehiculoRepository.save(nueva);
         return VehiculoResponse.de(nueva);
     }
 

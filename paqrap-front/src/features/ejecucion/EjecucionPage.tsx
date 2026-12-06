@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -136,6 +137,7 @@ import {
 } from "./BloqueTiempos";
 import { BarraEstadoMapa, type TonoEstado } from "./BarraEstadoMapa";
 
+import { rutaDeProducto } from "./repartoPedido";
 import {
   PanelListasOperacion,
 } from "./PanelListasOperacion";
@@ -216,11 +218,8 @@ function ContenidoEjecucionPage() {
   ] =
     useState(false);
 
-  /* Al elegir algo en el mapa se abre el panel en la lista para resaltarlo. */
-  const abrirPanelUnidades = () => {
-    setPanelIzquierdoAbierto(true);
-    setVentanaIzquierda("UNIDADES");
-  };
+  // La selección en el mapa abre el detalle incluso en la vista compacta.
+  const prepararListaUnidades = () => setVentanaIzquierda("UNIDADES");
 
   const abrirPanelAlertas = () => {
     setPanelIzquierdoAbierto(true);
@@ -338,6 +337,11 @@ function ContenidoEjecucionPage() {
     useState<
       SeleccionDetalleOperacion | null
     >(null);
+
+  const cambiarPaneles = useCallback((abiertos: boolean) => {
+    setPanelIzquierdoAbierto(abiertos);
+    if (!abiertos) setSeleccionDetalle(null);
+  }, []);
 
   useEffect(() => {
     setSeleccionDetalle(null);
@@ -1237,10 +1241,12 @@ function ContenidoEjecucionPage() {
   return (
     <div
       className={[
-        "grid h-screen overflow-hidden bg-[#0d1117]",
-        indicadoresPlegados
-          ? "grid-cols-[minmax(0,1fr)_44px]"
-          : "grid-cols-[minmax(0,1fr)_min(360px,28vw)]",
+        "relative grid h-screen overflow-hidden bg-[#0d1117]",
+        !panelIzquierdoAbierto
+          ? "grid-cols-1"
+          : indicadoresPlegados
+            ? "grid-cols-[minmax(0,1fr)_44px]"
+            : "grid-cols-1 lg:grid-cols-[minmax(0,1fr)_min(360px,28vw)]",
       ].join(" ")}
     >
       <div className="relative min-w-0">
@@ -1294,6 +1300,8 @@ function ContenidoEjecucionPage() {
               ? seleccionDetalle.id
               : null
           }
+          rutaProductoId={seleccionDetalle?.tipo === "PEDIDO"
+            ? rutaDeProducto(plan, seleccionDetalle.id, seleccionDetalle.rutaProducto) : null}
           seleccionAlmacenId={
             seleccionDetalle?.tipo ===
               "ALMACEN"
@@ -1301,7 +1309,7 @@ function ContenidoEjecucionPage() {
               : null
           }
           onSeleccionarVehiculo={(id) => {
-            abrirPanelUnidades();
+            prepararListaUnidades();
             setSeleccionDetalle({
               tipo:
                 "VEHICULO",
@@ -1309,7 +1317,7 @@ function ContenidoEjecucionPage() {
             });
           }}
           onSeleccionarPedido={(id) => {
-            abrirPanelUnidades();
+            prepararListaUnidades();
             setSeleccionDetalle({
               tipo:
                 "PEDIDO",
@@ -1317,7 +1325,7 @@ function ContenidoEjecucionPage() {
             });
           }}
           onSeleccionarAlmacen={(id) => {
-            abrirPanelUnidades();
+            prepararListaUnidades();
             setSeleccionDetalle({
               tipo:
                 "ALMACEN",
@@ -1325,6 +1333,7 @@ function ContenidoEjecucionPage() {
             });
           }}
           panelIzquierdoAbierto={panelIzquierdoAbierto}
+          controlesCompactos={!panelIzquierdoAbierto}
           accionesExtra={
             <div className="flex items-start gap-2">
               {puedeRegistrarPedido && (
@@ -1413,12 +1422,13 @@ function ContenidoEjecucionPage() {
           colapso={Boolean(monitoreo.colapso)}
           tiempos={
             <FranjaTiempos
+              compacta
               escenario={monitoreo.escenario}
               instante={monitoreo.instante}
             />
           }
           abierto={panelIzquierdoAbierto}
-          onCambiarAbierto={setPanelIzquierdoAbierto}
+          onCambiarAbierto={cambiarPaneles}
           onAbrirAlertas={abrirPanelAlertas}
         >
           <div className="flex w-full flex-col gap-3">
@@ -1466,6 +1476,7 @@ function ContenidoEjecucionPage() {
   pedidos={pedidos}
   seleccion={seleccionDetalle}
   onSeleccionar={setSeleccionDetalle}
+  panelVisible={panelIzquierdoAbierto}
   abierto={ventanaIzquierda === "UNIDADES"}
   onCambiarAbierto={(abierto) =>
     cambiarVentanaIzquierda("UNIDADES", abierto)
@@ -1569,43 +1580,51 @@ function ContenidoEjecucionPage() {
           </div>
         </BarraEstadoMapa>
 
-        {/* FORM PEDIDO */}
-        {mostrarFormularioPedido &&
-          puedeRegistrarPedido && (
-            <RegistrarPedidoForm
-              onRegistrar={
-                handleRegistrarPedido
-              }
-              onCerrar={() =>
-                setMostrarFormularioPedido(
-                  false,
-                )
-              }
-            />
-          )}
+        <div className={panelIzquierdoAbierto ? "contents" : "hidden"}>
+          {/* FORM PEDIDO */}
+          {mostrarFormularioPedido &&
+            puedeRegistrarPedido && (
+              <RegistrarPedidoForm
+                onRegistrar={
+                  handleRegistrarPedido
+                }
+                onCerrar={() =>
+                  setMostrarFormularioPedido(
+                    false,
+                  )
+                }
+              />
+            )}
 
-        {/* FORM AVERÍA */}
-        {mostrarFormularioAveria &&
-          puedeRegistrarAveria && (
-            <RegistrarAveriaForm
-              vehiculos={
-                vehiculos
-              }
-              ejecucionId={
-                ejecucionId
-              }
-              onRegistrar={
-                handleRegistrarAveria
-              }
-              onCerrar={() =>
-                setMostrarFormularioAveria(
-                  false,
-                )
-              }
-            />
-          )}
+          {/* FORM AVERÍA */}
+          {mostrarFormularioAveria &&
+            puedeRegistrarAveria && (
+              <RegistrarAveriaForm
+                vehiculos={
+                  vehiculos
+                }
+                ejecucionId={
+                  ejecucionId
+                }
+                onRegistrar={
+                  handleRegistrarAveria
+                }
+                onCerrar={() =>
+                  setMostrarFormularioAveria(
+                    false,
+                  )
+                }
+              />
+            )}
+
+        </div>
 
         <DetalleOperacionPanel
+          onVerEnLista={!panelIzquierdoAbierto || ventanaIzquierda !== "UNIDADES" ? () => {
+            setPanelIzquierdoAbierto(true);
+            prepararListaUnidades();
+          } : undefined}
+          plan={plan}
           onSeleccionar={setSeleccionDetalle}
           seleccion={
             seleccionDetalle
@@ -1632,55 +1651,60 @@ function ContenidoEjecucionPage() {
 
       </div>
 
-      <PanelIndicadores
-        indicadores={
-          indicadores
-        }
-        almacenes={
-          almacenes
-        }
-        vehiculos={
-          vehiculos
-        }
-        tiposFlota={
-          tiposFlota
-        }
-        plan={
-          plan
-        }
-        replanificacion={
-          replanificacion
-        }
-        errorPlan={
-          errorPlan
-        }
-        permitirCambioVelocidad={
-          (estado === "RUNNING" || estado === "PAUSED") &&
-          !otraEjecucionActiva && !cargandoActivas && !errorActivas
-        }
-        avisoVelocidades={mensajeVelocidades}
-        tipoActualizando={
-          tipoActualizando
-        }
-        onActualizarVelocidad={
-          handleActualizarVelocidad
-        }
-        onSeleccionarAlmacen={(id) =>
-          setSeleccionDetalle({
-            tipo:
-              "ALMACEN",
-            id,
-          })
-        }
-        plegado={
-          indicadoresPlegados
-        }
-        onAlternarPlegado={() =>
-          setIndicadoresPlegados(
-            (actual) => !actual,
-          )
-        }
-      />
+      <div
+        className={!panelIzquierdoAbierto ? "hidden" : indicadoresPlegados ? "contents" :
+          "absolute inset-y-0 right-0 z-[75] flex w-[min(340px,calc(100%-3.75rem))] flex-col shadow-2xl lg:contents"}
+      >
+        <PanelIndicadores
+          indicadores={
+            indicadores
+          }
+          almacenes={
+            almacenes
+          }
+          vehiculos={
+            vehiculos
+          }
+          tiposFlota={
+            tiposFlota
+          }
+          plan={
+            plan
+          }
+          replanificacion={
+            replanificacion
+          }
+          errorPlan={
+            errorPlan
+          }
+          permitirCambioVelocidad={
+            (estado === "RUNNING" || estado === "PAUSED") &&
+            !otraEjecucionActiva && !cargandoActivas && !errorActivas
+          }
+          avisoVelocidades={mensajeVelocidades}
+          tipoActualizando={
+            tipoActualizando
+          }
+          onActualizarVelocidad={
+            handleActualizarVelocidad
+          }
+          onSeleccionarAlmacen={(id) =>
+            setSeleccionDetalle({
+              tipo:
+                "ALMACEN",
+              id,
+            })
+          }
+          plegado={
+            indicadoresPlegados
+          }
+          onAlternarPlegado={() =>
+            setIndicadoresPlegados(
+              (actual) => !actual,
+            )
+          }
+        />
+      </div>
 
       <ConfirmDialog
         abierto={
@@ -1989,12 +2013,13 @@ function EstadoOperativo({
         />
 
         <Dato
-          label="Averías"
-          value={String(
-            monitoreo
-              .averiasActivas
-              .length,
-          )}
+          label="Averías registradas"
+          value={String(monitoreo.averiasRegistradas ?? "—")}
+        />
+
+        <Dato
+          label="Averías activas"
+          value={String(monitoreo.averiasActivas.length)}
         />
 
         <Dato

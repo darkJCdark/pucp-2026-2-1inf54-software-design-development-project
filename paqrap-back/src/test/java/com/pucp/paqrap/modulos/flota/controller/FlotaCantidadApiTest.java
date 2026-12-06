@@ -45,6 +45,16 @@ class FlotaCantidadApiTest {
     @Autowired private ScenarioExecutionRepository ejecucionRepository;
     @Autowired private MaintenanceDayRepository mantenimientoRepository;
 
+    @Autowired private com.pucp.paqrap.modulos.almacenes.repository.WarehouseRepository almacenes;
+
+    @Test
+    void altaUsaLasCoordenadasConfiguradasDeLaCentral() throws Exception {
+        almacenes.save(new com.pucp.paqrap.modulos.almacenes.persistence.WarehouseEntity("CENTRAL",
+                com.pucp.paqrap.modulos.almacenes.persistence.WarehouseKind.CENTRAL, 40, 22, null));
+        alta("{\"tipo\":\"CAR\"}").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.x").value(40)).andExpect(jsonPath("$.y").value(22));
+    }
+
     @BeforeEach
     void cargarDatos() {
         tipoRepository.save(new VehicleTypeParametersEntity(VehicleType.CAR, 24, new BigDecimal("40.00"), new BigDecimal("8.00")));

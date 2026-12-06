@@ -30,10 +30,10 @@ public final class BreakdownAvailabilityCalculator {
         return switch (event.type()) {
             case MINOR -> new BreakdownResolution(occurredAt.plus(event.repairDuration()), null);
             case INTERMEDIATE -> new BreakdownResolution(
-                    min(shiftSchedule.endOfNextShift(occurredAt), occurredAt.plus(BreakdownType.INTERMEDIATE.minimumUnavailable())),
+                    min(shiftSchedule.endOfNextShift(occurredAt), occurredAt.plus(event.repairDuration())),
                     occurredAt.plus(AUTOMATIC_RETURN_DELAY));
             case MAJOR -> new BreakdownResolution(
-                    shiftSchedule.nextAfternoonShiftStartAtOrAfter(occurredAt.plus(BreakdownType.MAJOR.minimumUnavailable())),
+                    shiftSchedule.nextAfternoonShiftStartAtOrAfter(occurredAt.plus(event.repairDuration())),
                     occurredAt.plus(AUTOMATIC_RETURN_DELAY));
         };
     }

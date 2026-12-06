@@ -49,8 +49,9 @@ public class BreakdownEventEntity {
     @Column(name = "location_y", nullable = false)
     private Integer locationY;
 
+    // Nombre histórico de la columna B07. NULL conserva la duración original de cada tipo.
     @Column(name = "minor_repair_minutes")
-    private Integer minorRepairMinutes;
+    private Integer repairMinutes;
 
     protected BreakdownEventEntity() {
     }
@@ -62,11 +63,11 @@ public class BreakdownEventEntity {
         this.occurredAt = evento.occurredAt();
         this.locationX = evento.location().x();
         this.locationY = evento.location().y();
-        this.minorRepairMinutes = evento.minorRepairMinutes();
+        this.repairMinutes = evento.repairMinutes();
     }
 
     public BreakdownEvent toDomain() {
-        return new BreakdownEvent(vehicleId, breakdownType, occurredAt, new Location(locationX, locationY), minorRepairMinutes);
+        return new BreakdownEvent(vehicleId, breakdownType, occurredAt, new Location(locationX, locationY), repairMinutes);
     }
 
     public Long getBreakdownId() { return breakdownId; }

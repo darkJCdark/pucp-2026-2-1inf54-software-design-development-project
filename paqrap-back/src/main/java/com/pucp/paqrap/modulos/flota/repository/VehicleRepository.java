@@ -11,6 +11,11 @@ import java.util.List;
 
 public interface VehicleRepository extends JpaRepository<VehicleEntity, String> {
 
+    /** Serializa escrituras en el calendario del mismo vehículo, incluidas las cargas en paralelo. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select v from VehicleEntity v where v.vehicleId = :id")
+    java.util.Optional<VehicleEntity> bloquearParaMantenimiento(@Param("id") String id);
+
     @Query("""
             select v from VehicleEntity v
             where (:tipo is null or v.vehicleType = :tipo)
